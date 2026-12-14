@@ -18,6 +18,7 @@ os.environ["SC_FACE_ENGINE"] = "fake"
 os.environ["SC_MIN_HITS"] = "2"
 os.environ["SC_RECOGNITION_MODE"] = "frame"  # v0.2 rule tests; track mode has its own tests
 os.environ["SC_POSE_BACKEND"] = "none"
+os.environ["SC_PRELOAD_MODELS"] = "false"  # no real models in tests
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402

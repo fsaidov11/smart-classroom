@@ -154,6 +154,16 @@ def test_mentor_area_and_marked_mentor_are_never_tracked():
 from app.vision.detector import Detection  # noqa: E402
 
 
+def _with_hand(p, at):
+    """Give a test person a body pose with one wrist at `at` (holding something there)."""
+    k = np.zeros((17, 3), np.float32)
+    x1, y1, x2, y2 = p.box
+    k[0] = ((x1 + x2) / 2, y1 + 30, 0.9); k[5] = (x1 + 20, y1 + 60, 0.9); k[6] = (x2 - 20, y1 + 60, 0.9)
+    k[9] = (at[0], at[1], 0.9)
+    p.kp = k
+    return p
+
+
 def test_phone_pointed_at_a_monitor_is_a_red_flag_for_the_right_student_when_sitting_close():
     eng = engine()
     # Aziz (track 1) and Madina (track 2) sit close: their boxes overlap. The phone is in Aziz's half,
@@ -162,7 +172,8 @@ def test_phone_pointed_at_a_monitor_is_a_red_flag_for_the_right_student_when_sit
     phone = Detection("cell_phone", 0.6, (150, 170, 175, 210))
     frames = []
     for i in range(6):
-        o = FrameObservation(i * 0.5, 1280, 720, [person(1, 100), person(2, 170)], [phone])
+        aziz = _with_hand(person(1, 100), (162, 200))
+        o = FrameObservation(i * 0.5, 1280, 720, [aziz, person(2, 170)], [phone])
         o.objects = [monitor]
         frames.append(o)
     out = []
@@ -181,7 +192,7 @@ def test_truly_ambiguous_phone_between_two_close_students_says_so():
     phone = Detection("cell_phone", 0.6, (150, 170, 175, 210))
     out = []
     for i in range(6):
-        o = FrameObservation(i * 0.5, 1280, 720, [person(1, 100), person(2, 130)], [phone])  # heavy overlap
+        o = FrameObservation(i * 0.5, 1280, 720, [_with_hand(person(1, 100), (162, 200)), person(2, 130)], [phone])  # heavy overlap
         o.objects = [monitor]
         out += eng.update(o)[0]
     flag, = [c for c in out if c.type == "phone_photo"]
@@ -572,3 +583,43 @@ def test_a_single_second_look_sighting_is_not_enough():
             o.second_look = [(5, Detection("cell_phone", 0.36, (130, 330, 160, 345)))]
         out += eng.update(o)[0]
     assert not [c for c in out if c.type == "phone_held"]
+
+
+
+def test_a_phone_lying_flat_on_a_notebook_is_not_a_red_flag_for_anyone_around_it():
+    # 14 Dec, room 403: a phone lying on the desk beside a blue notebook raised 8 red flags for 7 students
+    eng = engine()
+    book = Detection("book", 0.7, (300, 400, 380, 440))
+    phone = Detection("cell_phone", 0.8, (385, 405, 410, 420))      # on the desk, level with the notebook
+    out = []
+    for i in range(40):
+        people = [person(10 + (i // 8), 280), person(30, 420)]          # tracks change as people move around
+        o = FrameObservation(i * 0.5, 1280, 720, people, [phone])
+        o.objects = [book]
+        out += eng.update(o)[0]
+    assert not [c for c in out if c.type == "phone_photo"]
+
+
+def test_a_phone_resting_in_one_spot_is_not_a_photo_even_at_the_hand_and_one_phone_flags_once():
+    eng = engine()
+    monitor = Detection("tv", 0.8, (120, 120, 260, 220))
+    phone = Detection("cell_phone", 0.6, (150, 170, 175, 210))
+    out = []
+    for i in range(60):  # 30 s: the same phone in front of the screen, two students' hands near it in turn
+        a = _with_hand(person(1 if i < 30 else 5, 100), (162, 200))
+        o = FrameObservation(i * 0.5, 1280, 720, [a], [Detection("cell_phone", 0.6, (150 + (i % 2), 170, 175 + (i % 2), 210))])
+        o.objects = [monitor]
+        out += eng.update(o)[0]
+    assert len([c for c in out if c.type == "phone_photo"]) == 1
+
+
+def test_no_red_flag_without_a_hand_on_the_phone():
+    eng = engine()
+    monitor = Detection("tv", 0.8, (120, 120, 260, 220))
+    phone = Detection("cell_phone", 0.6, (150, 170, 175, 210))
+    out = []
+    for i in range(6):
+        o = FrameObservation(i * 0.5, 1280, 720, [_with_hand(person(1, 100), (400, 400))], [phone])  # hand far away
+        o.objects = [monitor]
+        out += eng.update(o)[0]
+    assert not [c for c in out if c.type == "phone_photo"]

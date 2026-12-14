@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+import threading
 from functools import partial
 from pathlib import Path
 
@@ -43,6 +44,19 @@ def _recover_agents() -> None:
 
 
 @asynccontextmanager
+def _preload_models() -> None:
+    """Load and warm up the exam models once (detector, faces, pose, second look) in the background."""
+    import time as _time
+    import numpy as _np
+    t0 = _time.time()
+    try:
+        ob = build_observer(include_body_pose=True, hand_scan=True, embed=True)
+        ob.observe(_np.full((1520, 2688, 3), 128, _np.uint8), 0.0)  # first run compiles the CoreML/CUDA graphs
+        log.info("Vision models ready in %.1f s", _time.time() - t0)
+    except Exception as exc:  # the first exam will load them instead
+        log.warning("Model preload skipped: %s", exc)
+
+
 async def lifespan(app: FastAPI):
     init_db()
     n = recover_interrupted_sessions()
@@ -59,6 +73,8 @@ async def lifespan(app: FastAPI):
                               partial(build_observer, include_body_pose=True, hand_scan=True),  # hands: photo posture, hidden hands, mouse vs phone
                               detail_observer_factory=partial(build_observer, include_body_pose=True, phone_detail=True, hand_scan=True))
     app.state.registry = registry
+    if get_settings().preload_models:
+        threading.Thread(target=_preload_models, name="preload-models", daemon=True).start()
     try:
         yield
     finally:

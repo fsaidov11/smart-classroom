@@ -168,11 +168,21 @@ class ProctorEngine:
                                           and obs.t - self._photo_last.get(f"t{c.track_id}", -1e9) < 60)] + photos
         # one phone, one event: "phone visible" and "holding a phone" for the same person within a minute merge
         keep = []
+        spots = self.__dict__.setdefault("_phone_evt_spots", [])  # (t, cx, cy, size) of recent phone events
+        spots[:] = [x for x in spots if obs.t - x[0] < 60]
         for c in cands:
             if c.type in ("phone_visible", "phone_held") and c.track_id is not None:
                 last = self.__dict__.setdefault("_phone_evt", {}).get(c.track_id, -1e9)
                 if obs.t - last < 60:
                     continue
+                # one phone in one spot is one event, whoever stands next to it (track numbers change as people
+                # move: exam 34 raised 16 phone events for 13 'people')
+                if c.boxes:
+                    b = c.boxes[0]
+                    cx, cy, size = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, max(b[2] - b[0], b[3] - b[1])
+                    if any(abs(x[1] - cx) <= 1.5 * max(size, x[3]) and abs(x[2] - cy) <= 1.5 * max(size, x[3]) for x in spots):
+                        continue
+                    spots.append((obs.t, cx, cy, size))
                 self._phone_evt[c.track_id] = obs.t
             keep.append(c)
         cands = keep
@@ -647,20 +657,44 @@ class ProctorEngine:
         desk = [o for o in obs.objects if o.label in ("mouse", "keyboard")]
         out, seen = [], set()
         held = {id(ph): tid for tid, ph in obs.held_phones}
-        for ph in list(obs.phones) + [ph for _, ph in obs.held_phones]:
+        # Where phones lie still: a phone in the same spot for 8 s is lying on the desk, not held up for a photo.
+        # (14 Dec, room 403: one phone lying flat on a notebook raised 8 red flags for 7 students around it.)
+        spots = self.__dict__.setdefault("_phone_spots", [])  # [cx, cy, size, first_t, last_t]
+        flagged = self.__dict__.setdefault("_photo_spots", [])  # (t, cx, cy, size) of recent red flags
+        flagged[:] = [f for f in flagged if obs.t - f[0] <= 120]
+        phones_now = list(obs.phones) + [ph for _, ph in obs.held_phones]
+        for ph in phones_now:
+            cx, cy = ph.center
+            size = max(ph.box[2] - ph.box[0], ph.box[3] - ph.box[1])
+            sp = next((x for x in spots if abs(x[0] - cx) <= 0.5 * max(size, x[2]) and abs(x[1] - cy) <= 0.5 * max(size, x[2])), None)
+            if sp is None:
+                spots.append([cx, cy, size, obs.t, obs.t])
+            else:
+                sp[4] = obs.t
+        spots[:] = [x for x in spots if obs.t - x[4] <= 4][-300:]
+        from app.vision.pose import wrists
+        for ph in phones_now:
             if ph.score < self.rules.phone_min_score or not screens:
                 continue
             cx, cy = ph.center
+            size = max(ph.box[2] - ph.box[0], ph.box[3] - ph.box[1])
             if any(o.box[0] <= cx <= o.box[2] and o.box[1] <= cy <= o.box[3] for o in desk):
                 continue  # on the keyboard or a mouse: not a raised phone
+            sp = next((x for x in spots if abs(x[0] - cx) <= 0.5 * max(size, x[2]) and abs(x[1] - cy) <= 0.5 * max(size, x[2])), None)
+            if sp is not None and sp[4] - sp[3] >= 8:
+                continue  # lying still in one spot: on the desk
+            if any(abs(f[1] - cx) <= 1.5 * max(size, f[3]) and abs(f[2] - cy) <= 1.5 * max(size, f[3]) for f in flagged):
+                continue  # this phone already raised its red flag: one phone, one red flag
             target = None
             for sc in screens:
                 x1, y1, x2, y2 = sc.box
                 sh = y2 - y1
-                if sc.label == "book":  # held over the paper
-                    m = max(ph.box[2] - ph.box[0], ph.box[3] - ph.box[1]) * 0.5
-                    ok = x1 - m <= cx <= x2 + m and y1 - m <= cy <= y2
-                else:  # in front of the screen itself, not on the desk below it
+                if sc.label == "book":  # held up ABOVE the paper; a phone lying on or beside it is not a photo
+                    m = size * 0.5
+                    ok = x1 - m <= cx <= x2 + m and y1 - 4 * size <= cy <= y1 + 0.25 * sh
+                elif sc.label == "laptop":  # in front of the lid (upper part), not lying by the keyboard
+                    ok = x1 <= cx <= x2 and y1 <= cy <= y1 + 0.6 * sh
+                else:  # in front of the monitor itself, not on the desk below it
                     ok = x1 <= cx <= x2 and y1 <= cy <= y2 - 0.1 * sh
                 if ok:
                     target = sc
@@ -678,6 +712,12 @@ class ProctorEngine:
                 if not holders:
                     continue
                 cost, p = holders[0]
+            # held: the holder's hand is on the phone (pose); without seeing a hand on it, no red flag
+            hands = [w for w in (wrists(p.kp, 0.2) if p.kp is not None else [])
+                     if ph.box[0] - 1.5 * size - 8 <= w[0] <= ph.box[2] + 1.5 * size + 8
+                     and ph.box[1] - 1.5 * size - 8 <= w[1] <= ph.box[3] + 1.5 * size + 8]
+            if not hands:
+                continue
             key = f"t{p.track_id}"
             if key in seen:
                 continue
@@ -688,6 +728,7 @@ class ProctorEngine:
             if len(hist) < self.policy.photo_min_samples or obs.t - self._photo_last.get(key, -1e9) < 60:
                 continue
             self._photo_last[key] = obs.t
+            flagged.append((obs.t, cx, cy, size))
             what = {"tv": "a monitor", "laptop": "a laptop", "book": "paper"}[target.label]
             close = ""
             if len(holders) > 1 and holders[1][0] - cost < 0.15:
@@ -696,7 +737,7 @@ class ProctorEngine:
             cat, sev, wt, _ = EVENT_TYPES["phone_photo"]
             out.append(AlertCandidate(
                 "phone_photo", key, obs.t, round(ph.score, 2),
-                f"Red flag: a phone was held up and pointed at {what}, which looks like taking a photo of the exam. "
+                f"Red flag: a phone was held up in the hand and pointed at {what}, which looks like taking a photo of the exam. "
                 f"A clear sign of intent to copy or share it.{close}", [ph.box, target.box, p.box], p.track_id, cat, sev, wt))
         self._photo_hist = {k: v for k, v in self._photo_hist.items() if k in seen or (v and obs.t - v[-1] <= 3)}
         return out

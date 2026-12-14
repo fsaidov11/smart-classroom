@@ -98,6 +98,9 @@ class Settings(BaseSettings):
     exam_identity_embed: bool = True
     # Second look (OWLv2) at the desk and hands of students who already look suspicious; off when the model
     # folder or torch/transformers are missing. Score needed for a phone, and seconds between looks per student.
+    # Load the vision models in the background when the server starts, so the first exam after a restart is
+    # ready in about a second instead of ~9 s (measured on the Mac). Tests switch it off.
+    preload_models: bool = True
     exam_second_look: bool = True
     owl_model_dir: Path = Path("./models/owlv2")
     owl_threshold: float = 0.3
