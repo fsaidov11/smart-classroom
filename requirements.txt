@@ -1,0 +1,10 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0
+pydantic-settings>=2.4
+python-multipart>=0.0.9
+numpy>=1.26
+opencv-python>=4.9
+httpx>=0.27
+pytest>=8.0
+reportlab>=4.0         # attendance PDF export (pure Python wheel, works on Windows)

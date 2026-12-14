@@ -1,0 +1,20 @@
+# never send secrets, data or local environments into an image
+.env
+.env.*
+!.env.example
+data/
+results/
+demo/
+models/
+.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+*.MOV
+*.mov
+*.mp4
+*.dav
+*.pdf
+*postman*.json
+server.log
+.git/

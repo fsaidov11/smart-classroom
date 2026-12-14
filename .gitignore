@@ -1,0 +1,18 @@
+data/
+models/
+.env
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Never publish: secrets, student data, camera footage, vendor files, screenshots
+demo/
+*.mp4
+*.MOV
+*.mov
+*.log
+/*.png
+/SOME*.json
+/API MANUAL*.pdf
+docs/video_experiments.md

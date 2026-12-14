@@ -1,0 +1,20 @@
+# docker compose up -d            -> app on http://SERVER:8000 (put HTTPS or a tunnel in front)
+# docker compose --profile tunnel up -d   -> also starts a Cloudflare Tunnel (needs TUNNEL_TOKEN in .env)
+services:
+  proctor:
+    build: .
+    image: smart-classroom:latest
+    restart: unless-stopped
+    env_file: .env            # keys, DSS login; see .env.example. NEVER set SC_OPEN_ACCESS=true here
+    ports:
+      - "127.0.0.1:8000:8000" # only local; the tunnel or a reverse proxy publishes it
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN}
+    network_mode: host
+    depends_on: [proctor]

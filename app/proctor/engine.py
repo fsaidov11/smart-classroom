@@ -1,0 +1,765 @@
+"""ProctorEngine: one object per running exam.
+
+    observation -> identities (who) -> rule events (phone, extra person, zone)
+                                    -> gaze events (how long, towards whom)
+                                    -> left-seat events
+                                    -> per-person suspicion score and level
+
+It never decides misconduct. It produces events with a clear plain-language description, a
+severity and a score; a mentor confirms or dismisses each one.
+"""
+from __future__ import annotations
+
+import math
+import statistics
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from app.agents.exam.rules import AlertCandidate, ExamRuleEngine, ExamRules
+from app.proctor.gaze import GazeAnalyzer
+from app.proctor.identity import IdentityBook
+from app.proctor.policy import EVENT_TYPES, ProctorPolicy
+from app.vision.observe import FrameObservation, phone_holders
+
+
+def _overlap_frac(a, b) -> float:
+    """Share of box a covered by box b."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return ix * iy / max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+
+
+@dataclass
+class _Ev:
+    alert_id: int
+    track_id: int | None
+    student_id: int | None
+    t: float
+    w: float
+    typ: str
+
+
+class ProctorEngine:
+    def __init__(self, rules: ExamRules, policy: ProctorPolicy, book: IdentityBook) -> None:
+        self.rules, self.policy, self.book = rules, policy, book
+        rules.interaction_enabled = False  # replaced by the talking rule below (it used camera-relative angles)
+        self.rule_engine = ExamRuleEngine(rules)
+        self.gaze = GazeAnalyzer(policy)
+        self.events: list[_Ev] = []
+        self.first_seen: dict[int, float] = {}  # track -> t
+        self.last_seen: dict[int, float] = {}
+        self._student_last: dict[int, float] = {}
+        self._left_flagged: set[int] = set()
+        self.dismissed: set[int] = set()
+        self.now = 0.0
+        from app.proctor.criteria import allowed_event_types
+        self.blocked = allowed_event_types(policy.allowed or {})
+        self.student_first: dict[int, float] = {}
+        self._obj_streak: dict[tuple[int, str], float] = {}
+        self._obj_last: dict[tuple[int, str], float] = {}
+        self._unknown_flagged: set[int] = set()
+        self._photo_hist: dict[str, list[float]] = {}
+        self._photo_last: dict[str, float] = {}
+        self._held: dict[int, list[tuple[float, float]]] = {}  # track -> [(t, score)] close-up phone sightings
+        self._held_last: dict[int, float] = {}
+        self._mouth: dict[int, list[tuple[float, float]]] = {}  # track -> [(t, mouth ratio)]
+        self._talk_start: dict[tuple[int, int], float] = {}
+        self._talk_last: dict[tuple[int, int], float] = {}
+        self.now_flags: dict[int, dict[str, float]] = {}  # track -> {flag: until_t} for the live picture
+        # check-in: before the exam begins every student on the list should be verified by face (or by the mentor)
+        self.phase = "exam"  # "checkin" | "exam"
+        self.begun_t: float | None = None
+        self.verified: dict[int, tuple[str, float]] = {}  # student -> (face | seat | mentor, t)
+        # the mentor is never tracked: an area of the picture, and people marked as the mentor (remembered by face)
+        self.ignore_zones: list[tuple[float, float, float, float]] = []
+        self.staff_tracks: set[int] = set()
+        self.staff_embs: list[np.ndarray] = []
+
+    def reset_observations(self) -> None:
+        self.rule_engine.reset_observations()
+        self.gaze.reset()
+
+    def name_of(self, track_id: int) -> str:
+        return self.book.identity(track_id).label()
+
+    # ------------------------------------------------------------------ mentor
+    def _in_zone(self, x: float, y: float, w: int, h: int) -> bool:
+        return any(z[0] <= x / w <= z[2] and z[1] <= y / h <= z[3] for z in self.ignore_zones)
+
+    def split_staff(self, obs: FrameObservation) -> tuple[FrameObservation, list]:
+        """Remove the mentor(s) from the observation: nothing about them is tracked, scored or raised."""
+        staff, keep = [], []
+        for p in obs.persons:
+            is_staff = p.track_id in self.staff_tracks or self._in_zone(*p.foot_point, obs.width, obs.height)
+            if not is_staff and self.staff_embs and p.embedding is not None:
+                if max(float(np.dot(p.embedding, e)) for e in self.staff_embs) >= 0.45:
+                    self.staff_tracks.add(p.track_id)
+                    is_staff = True
+            (staff if is_staff else keep).append(p)
+        if not staff and not self.ignore_zones:
+            return obs, []
+
+        def near_staff(d) -> bool:
+            cx, cy = d.center
+            if self._in_zone(cx, cy, obs.width, obs.height):
+                return True
+            for p in staff:
+                x1, y1, x2, y2 = p.box
+                pw, ph = x2 - x1, y2 - y1
+                if x1 - .15 * pw <= cx <= x2 + .15 * pw and y1 - .1 * ph <= cy <= y2 + .1 * ph:
+                    return True
+            return False
+
+        return replace(obs, persons=keep, phones=[d for d in obs.phones if not near_staff(d)],
+                       objects=[d for d in obs.objects if not near_staff(d)]), staff
+
+    def mark_staff(self, track_id: int) -> None:
+        self.staff_tracks.add(track_id)
+        emb = self.book.mean_embedding(track_id)
+        if emb is not None:
+            self.staff_embs.append(emb)
+        self.book.ids.pop(track_id, None)
+        for e in self.events:
+            if e.track_id == track_id:
+                self.dismissed.add(e.alert_id)
+
+    def verify(self, student_id: int, how: str = "mentor") -> None:
+        self.verified[student_id] = (how, self.now)
+
+    def begin(self) -> None:
+        self.phase, self.begun_t = "exam", self.now
+
+    # ------------------------------------------------------------------ per sample
+    def update(self, obs: FrameObservation, frame=None) -> tuple[list[AlertCandidate], list[tuple[str, float]]]:
+        self.now = obs.t
+        self.book.update(obs, frame)
+        for p in obs.persons:
+            self.first_seen.setdefault(p.track_id, obs.t)
+            self.last_seen[p.track_id] = obs.t
+            ident = self.book.identity(p.track_id)
+            sid = ident.student_id
+            if sid is not None:
+                self._student_last[sid] = obs.t
+                self.student_first.setdefault(sid, obs.t)
+                self._left_flagged.discard(sid)
+                if ident.source in ("face", "manual") and sid not in self.verified:
+                    self.verified[sid] = ("face" if ident.source == "face" else "mentor", obs.t)
+        if self.phase == "checkin":
+            return [], []  # students are arriving and looking at the camera: nothing is raised yet
+
+        for q in obs.persons:
+            if q.phone:
+                self._flag(q.track_id, "phone", obs.t, 6)
+        cands = self.rule_engine.update(obs)
+        for c in cands:
+            self._enrich(c, obs)
+        cands += self._held_phones(obs)
+        cands += self._second_look_phones(obs)
+        cands += self._postures(obs)
+        cands += self._head_down_still(obs)
+        cands += self._stood_up(obs)
+        cands += self._unnatural(obs)
+        cands += self._talking(obs)
+        photos = self._photos(obs)
+        # the red flag says it all: no plain "phone visible" for the same person for a minute after it
+        cands = [c for c in cands if not (c.type == "phone_visible" and c.track_id is not None
+                                          and obs.t - self._photo_last.get(f"t{c.track_id}", -1e9) < 60)] + photos
+        # one phone, one event: "phone visible" and "holding a phone" for the same person within a minute merge
+        keep = []
+        for c in cands:
+            if c.type in ("phone_visible", "phone_held") and c.track_id is not None:
+                last = self.__dict__.setdefault("_phone_evt", {}).get(c.track_id, -1e9)
+                if obs.t - last < 60:
+                    continue
+                self._phone_evt[c.track_id] = obs.t
+            keep.append(c)
+        cands = keep
+        closed: list[tuple[str, float]] = []
+        if self.policy.gaze_enabled:
+            g, closed = self.gaze.update(obs, self.name_of)
+            cands += g
+        cands += self._left_seat(obs)
+        cands += self._objects(obs)
+        cands += self._unknown(obs)
+        cands = [c for c in cands if c.type not in self.blocked]
+        import re
+        for c in cands:  # name everything in the description, the neighbours too
+            c.description = re.sub(r"[Pp]erson #(\d+)", lambda m: self.name_of(int(m.group(1))), c.description)
+            who = self.name_of(c.track_id) if c.track_id is not None else None
+            if who:
+                c.description = c.description.replace(f"Person #{c.track_id}", who).replace(
+                    f"person #{c.track_id}", who)
+                if who not in c.description.split(".")[0] and c.type != "extra_person":
+                    c.description = f"{who}: {c.description}"
+        return cands, closed
+
+    def _enrich(self, c: AlertCandidate, obs: FrameObservation) -> None:
+        cat, sev, wt, _ = EVENT_TYPES.get(c.type, ("other", "info", 0.0, c.type))
+        c.category, c.severity, c.weight = cat, sev, wt
+        if c.key.startswith("t") and c.key[1:].split(":")[0].isdigit():
+            c.track_id = int(c.key[1:].split(":")[0])
+        elif c.boxes:
+            for p in obs.persons:  # phone alerts carry the person's box last
+                if p.box == c.boxes[-1] and len(c.boxes) > 1:
+                    c.track_id = p.track_id
+                    break
+
+    def _left_seat(self, obs: FrameObservation) -> list[AlertCandidate]:
+        out = []
+        live = {self.book.identity(p.track_id).student_id for p in obs.persons}
+        for sid, last in self._student_last.items():
+            if sid in live or sid in self._left_flagged:
+                continue
+            if obs.t - last >= self.policy.left_seat_s:
+                self._left_flagged.add(sid)
+                name = self.book.names.get(sid, f"Student {sid}")
+                cat, sev, wt, _ = EVENT_TYPES["left_seat"]
+                tid = next((t for t, i in self.book.ids.items() if i.student_id == sid), None)
+                out.append(AlertCandidate(
+                    "left_seat", f"s{sid}", obs.t, 0.9,
+                    f"{name} has been away from the seat for {(obs.t - last) / 60:.1f} min.", [],
+                    tid, cat, sev, wt, obs.t - last))
+        return out
+
+    # ------------------------------------------------------------------ live flags (box colours)
+    def _flag(self, tid: int, flag: str, t: float, hold: float = 6.0) -> None:
+        self.now_flags.setdefault(tid, {})[flag] = t + hold
+
+    def flags_now(self, tid: int) -> list[str]:
+        return [f for f, until in self.now_flags.get(tid, {}).items() if until >= self.now]
+
+    def _held_phones(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """A phone seen up close in someone's hands or lap: attribution is certain (it was their own crop)."""
+        out = []
+        for tid, ph in obs.held_phones:
+            holder = next((p for p in obs.persons if p.track_id == tid), None)
+            g = self.gaze.g.get(tid)
+            base = statistics.median(g.pit_hist) if g is not None and len(g.pit_hist) >= 8 else None
+            looking_at_it = holder is not None and holder.pitch is not None and (
+                (base is not None and holder.pitch - base <= -10) or holder.pitch <= -30)
+            # someone using a phone looks down at it: then a weaker sighting counts (measured: a real phone in
+            # the hands 0.37, a hand resting on a lap 0.40, so the score alone cannot decide)
+            if ph.score < (0.3 if looking_at_it else 0.45):
+                continue
+            hist = [h for h in self._held.get(tid, []) if obs.t - h[0] <= 30] + [(obs.t, ph.score)]
+            self._held[tid] = hist
+            self._flag(tid, "phone", obs.t, 12)
+            if (len(hist) >= 2 or ph.score >= 0.6) and obs.t - self._held_last.get(tid, -1e9) >= 60:
+                self._held_last[tid] = obs.t
+                cat, sev, wt, _ = EVENT_TYPES["phone_held"]
+                holder = next((p for p in obs.persons if p.track_id == tid), None)
+                where = "close to them, in the hands-and-lap area"
+                if holder is not None and holder.kp is not None:
+                    from app.vision.pose import wrists
+                    size = max(ph.box[2] - ph.box[0], ph.box[3] - ph.box[1])
+                    near = [w for w in wrists(holder.kp) if ph.box[0] - 1.5 * size <= w[0] <= ph.box[2] + 1.5 * size
+                            and ph.box[1] - 1.5 * size <= w[1] <= ph.box[3] + 1.5 * size]
+                    where = ("in both hands" if len(near) >= 2 else "at the hand" if near else
+                             "on the desk or lap beside them, not in the hands")
+                out.append(AlertCandidate(
+                    "phone_held", f"t{tid}", obs.t, round(max(s for _, s in hist), 2),
+                    f"A phone {where}: seen up close {len(hist)} time{'s' if len(hist) > 1 else ''} in the last 30 s.",
+                    [ph.box] + ([holder.box] if holder is not None else []), tid, cat, sev, wt))
+        return out
+
+    def _second_look_phones(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """A phone found by the second check (OWLv2) on the desk or in the lap of a student who was already
+        bowed over or hiding the hands: the case the first detector cannot see (a phone lying flat)."""
+        out = []
+        for tid, ph in getattr(obs, "second_look", []) or []:
+            self._flag(tid, "phone", obs.t, 12)
+            if obs.t - self._held_last.get(tid, -1e9) < 60:
+                continue
+            self._held_last[tid] = obs.t
+            cat, sev, wt, _ = EVENT_TYPES["phone_held"]
+            holder = next((p for p in obs.persons if p.track_id == tid), None)
+            out.append(AlertCandidate(
+                "phone_held", f"t{tid}", obs.t, round(ph.score, 2),
+                "A phone on the desk or in the lap while the head was bowed over it, found by the second check "
+                "of the desk (it lies flat, so the first check could not see it).",
+                [ph.box] + ([holder.box] if holder is not None else []), tid, cat, sev, wt))
+        return out
+
+    def _postures(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """Body pose: hands raised together like taking a photo (red flag); hands hidden under the desk while
+        looking down (the hidden-phone posture)."""
+        out = []
+        st = self.__dict__.setdefault("_pose_state", {})  # (tid, kind) -> start t
+        last = self.__dict__.setdefault("_pose_last", {})
+        live = set()
+        for p in obs.persons:
+            g = self.gaze.g.get(p.track_id)
+            base_pitch = statistics.median(g.pit_hist) if g is not None and len(g.pit_hist) >= 8 else None
+            head_down = p.pitch is not None and base_pitch is not None and p.pitch - base_pitch <= -15
+            # standing up and zipping a jacket also brings both hands together in front (room 404 at a break)
+            for kind, on in (("photo_pose", p.photo_pose is True and p.standing is not True),
+                             ("hands_hidden", p.hands_hidden is True and head_down)):
+                key = (p.track_id, kind)
+                if not on:
+                    continue
+                live.add(key)
+                start = st.setdefault(key, obs.t)
+                self._flag(p.track_id, "red flag" if kind == "photo_pose" else "hands hidden", obs.t, 4)
+                need = 2.0 if kind == "photo_pose" else 6.0
+                if obs.t - start < need or obs.t - last.get(key, -1e9) < 60 or kind in self.blocked:
+                    continue
+                last[key] = obs.t
+                cat, sev, wt, _ = EVENT_TYPES[kind]
+                if kind == "photo_pose":
+                    text = (f"Red flag: both hands were held up together in front for {obs.t - start:.0f} s, the "
+                            f"posture of taking a photo of the paper or the screen{' with a phone in them' if p.phone else ''}. "
+                            f"A clear sign of intent to copy; check the clip.")
+                else:
+                    text = (f"Both hands were out of sight under the desk while looking down for {obs.t - start:.0f} s: "
+                            f"the usual way a phone is used in secret.")
+                out.append(AlertCandidate(kind, f"t{p.track_id}", obs.t, 0.6, text, [p.box], p.track_id, cat, sev, wt))
+        for k in [k for k in st if k not in live]:
+            del st[k]
+        return out
+
+    def _head_down_still(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """Head far down (>= 20 deg below the student's own usual pitch) and not moving for 10 s."""
+        if "head_down_still" in self.blocked:
+            return []
+        hist = self.__dict__.setdefault("_head_hist", {})  # tid -> [(t, pitch, yaw, cx, cy, face_w)]
+        last = self.__dict__.setdefault("_head_last", {})
+        out = []
+        for p in obs.persons:
+            if p.pitch is None or p.face_box is None:
+                continue
+            fw = max(1.0, p.face_box[2] - p.face_box[0])
+            cx, cy = (p.face_box[0] + p.face_box[2]) / 2, (p.face_box[1] + p.face_box[3]) / 2
+            h = [x for x in hist.get(p.track_id, []) if obs.t - x[0] <= 12] + [(obs.t, p.pitch, p.yaw or 0.0, cx, cy, fw)]
+            hist[p.track_id] = h
+            g = self.gaze.g.get(p.track_id)
+            if g is None or len(g.pit_hist) < 8:
+                continue
+            base = statistics.median(g.pit_hist)
+            win = [x for x in h if obs.t - x[0] <= 10]
+            if len(win) < 5 or obs.t - win[0][0] < 9.0:
+                continue
+            down = all(x[1] - base <= -20 for x in win)
+            still = (statistics.pstdev([x[1] for x in win]) <= 4 and statistics.pstdev([x[2] for x in win]) <= 5
+                     and max(abs(x[3] - win[0][3]) + abs(x[4] - win[0][4]) for x in win) <= 0.35 * fw)
+            if down and still:
+                self._flag(p.track_id, "head down", obs.t, 3)
+                if obs.t - last.get(p.track_id, -1e9) >= 60:
+                    last[p.track_id] = obs.t
+                    cat, sev, wt, _ = EVENT_TYPES["head_down_still"]
+                    drop = statistics.mean(x[1] for x in win) - base
+                    out.append(AlertCandidate(
+                        "head_down_still", f"t{p.track_id}", obs.t, 0.6,
+                        f"Head held {abs(drop):.0f}° lower than usual and not moving for {obs.t - win[0][0]:.0f} s: "
+                        f"how a phone in the lap or under the desk is read.", [p.box], p.track_id, cat, sev, wt))
+        for tid in [t for t in hist if t not in {q.track_id for q in obs.persons} and obs.t - hist[t][-1][0] > 15]:
+            del hist[tid]
+        out += self._bowed_still(obs, last)
+        return out
+
+    @staticmethod
+    def _is_up(p) -> bool | None:
+        """Standing, from the box shape: from a ceiling camera a seated student's box (body above the desk) is
+        0.85-1.45 times taller than wide, a standing one 2.1-2.6 (room 404, 14 Dec). The pose model's own
+        standing check needs the knees, which desks hide (it answered for 1 person in 10)."""
+        w, h = p.box[2] - p.box[0], p.box[3] - p.box[1]
+        if w < 20 or h < 40:
+            return None
+        r = h / w
+        if p.standing is True or r >= 1.9:
+            return True
+        if r <= 1.6:
+            return False
+        return None
+
+    def _stood_up(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """Nobody stands during an exam. Raised for someone who sat in a seat for 20 s or more and then stands for
+        3 s; the mentor walking around never sat, so is not raised. A student standing up often gets a new
+        track (the box changes shape), so seats remember who sat there."""
+        if "stood_up" in self.blocked:
+            return []
+        seats = self.__dict__.setdefault("_seats", [])  # [box, tid, seated_s, last_t, last_event_t]
+        up = self.__dict__.setdefault("_up_since", {})
+        out = []
+        dt = 0.5 if not hasattr(self, "_seat_prev_t") else max(0.0, min(2.0, obs.t - self._seat_prev_t))
+        self._seat_prev_t = obs.t
+        live_up = set()
+        for p in obs.persons:
+            u = self._is_up(p)
+            if u is False:
+                seat = next((s for s in seats if s[1] == p.track_id), None)
+                if seat is None:
+                    seat = next((s for s in seats if _overlap_frac(p.box, s[0]) > 0.6 and obs.t - s[3] > 5), None)
+                if seat is None:
+                    seat = [p.box, p.track_id, 0.0, obs.t, -1e9]
+                    seats.append(seat)
+                seat[0] = tuple(0.8 * a + 0.2 * b for a, b in zip(seat[0], p.box))
+                seat[1], seat[2], seat[3] = p.track_id, seat[2] + dt, obs.t
+            elif u is True:
+                live_up.add(p.track_id)
+                start = up.setdefault(p.track_id, obs.t)
+                if obs.t - start < 3.0:
+                    continue
+                # the seat this person rose from: same track, or a seat under the lower part of the box
+                x1, y1, x2, y2 = p.box
+                low = (x1, y1 + 0.4 * (y2 - y1), x2, y2)
+                seat = next((s for s in seats if s[1] == p.track_id and s[2] >= 20), None) or next(
+                    (s for s in seats if s[2] >= 20 and obs.t - s[3] <= 15 and _overlap_frac(s[0], low) > 0.3), None)
+                if seat is None or obs.t - seat[4] < 120:
+                    continue
+                seat[4] = obs.t
+                self._flag(p.track_id, "standing", obs.t, 4)
+                cat, sev, wt, _ = EVENT_TYPES["stood_up"]
+                who = seat[1] if self.book.identity(seat[1]).student_id is not None else p.track_id
+                out.append(AlertCandidate(
+                    "stood_up", f"t{who}", obs.t, 0.7,
+                    f"Stood up from the seat for {obs.t - start:.0f} s during the exam (sat there {seat[2] / 60:.1f} min before).",
+                    [p.box], who, cat, sev, wt))
+        for tid in [t for t in up if t not in live_up]:
+            del up[tid]
+        seats[:] = [s for s in seats if obs.t - s[3] <= 600][-200:]
+        return out
+
+    def _unnatural(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """Leaning far to the side (towards a neighbour) or the body turned sideways, for 5 s, measured against
+        the student's own usual sitting position: head offset from the shoulder middle, and shoulder width."""
+        if "unnatural_pose" in self.blocked:
+            return []
+        from app.vision.pose import head_bow
+        hist = self.__dict__.setdefault("_lean_hist", {})  # tid -> [(t, lateral, sw)]
+        last = self.__dict__.setdefault("_lean_last", {})
+        out = []
+        for p in obs.persons:
+            if p.kp is None or self._is_up(p) is True:
+                continue
+            b = head_bow(p.kp)
+            if b is None:
+                continue
+            _, hx, _, sw = b
+            smx = float(p.kp[5][0] + p.kp[6][0]) / 2
+            h = [x for x in hist.get(p.track_id, []) if obs.t - x[0] <= 120] + [(obs.t, (hx - smx) / sw, sw)]
+            hist[p.track_id] = h
+            if len(h) < 20 or obs.t - h[0][0] < 20:
+                continue  # learn the usual position first
+            old = [x for x in h if obs.t - x[0] > 5]
+            base_lat = statistics.median(x[1] for x in old)
+            base_sw = statistics.median(x[2] for x in old)
+            win = [x for x in h if obs.t - x[0] <= 5]
+            if len(win) < 4 or obs.t - win[0][0] < 4.0:
+                continue
+            lean = all(abs(x[1] - base_lat) >= 0.5 for x in win) and \
+                (all(x[1] - base_lat >= 0.5 for x in win) or all(x[1] - base_lat <= -0.5 for x in win))
+            turned = all(x[2] <= 0.55 * base_sw for x in win)
+            if not (lean or turned):
+                continue
+            self._flag(p.track_id, "leaning", obs.t, 3)
+            if obs.t - last.get(p.track_id, -1e9) < 60:
+                continue
+            last[p.track_id] = obs.t
+            side = "to the right" if win[-1][1] - base_lat > 0 else "to the left"
+            what = f"Leaning far {side} of the usual sitting position" if lean else "Body turned sideways"
+            cat, sev, wt, _ = EVENT_TYPES["unnatural_pose"]
+            out.append(AlertCandidate("unnatural_pose", f"t{p.track_id}", obs.t, 0.55,
+                                      f"{what} for 5 s or more (towards a neighbour?).", [p.box], p.track_id, cat, sev, wt))
+        for tid in [t for t in hist if obs.t - hist[t][-1][0] > 30]:
+            del hist[tid]
+        return out
+
+    def _bowed_still(self, obs: FrameObservation, last: dict) -> list[AlertCandidate]:
+        """The same rule from the body pose, for a head bowed so far that the face is hidden (no head angle).
+        Each student is compared with the rest of the class, because camera height changes what 'upright'
+        looks like. Measured: room 404 students sit at +0.38..+0.68 shoulder widths above the shoulders, the
+        student reading a phone on his laptop (exam 30) at -0.18 with the face hidden; students writing in the
+        demo stay within 0.2 of their room's norm."""
+        from app.vision.pose import head_bow
+        room = self.__dict__.setdefault("_bow_room", [])  # (t, tid, bow)
+        hist = self.__dict__.setdefault("_bow_hist", {})  # tid -> [(t, bow, hx, hy, sw)]
+        for p in obs.persons:
+            b = head_bow(p.kp) if p.kp is not None and p.standing is not True else None
+            if b is None:
+                continue
+            room.append((obs.t, p.track_id, b[0]))
+            hist[p.track_id] = [x for x in hist.get(p.track_id, []) if obs.t - x[0] <= 12] + [(obs.t, *b)]
+        room[:] = [x for x in room if obs.t - x[0] <= 60][-3000:]
+        if len(room) < 20 or len({x[1] for x in room}) < 3:
+            return []
+        norm = statistics.median(x[2] for x in room)
+        out = []
+        for p in obs.persons:
+            win = [x for x in hist.get(p.track_id, []) if obs.t - x[0] <= 10]
+            if len(win) < 5 or win[-1][0] != obs.t or obs.t - win[0][0] < 9.0:
+                continue
+            bowed = [x for x in win if x[1] <= norm - 0.40 and x[1] <= 0.10]
+            sw = statistics.median(x[4] for x in win)
+            move = (max(x[2] for x in win) - min(x[2] for x in win) + max(x[3] for x in win) - min(x[3] for x in win)) / sw
+            if len(bowed) < 0.8 * len(win) or move > 0.8:
+                continue
+            self._flag(p.track_id, "head down", obs.t, 3)
+            if obs.t - last.get(p.track_id, -1e9) < 60:
+                continue
+            last[p.track_id] = obs.t
+            cat, sev, wt, _ = EVENT_TYPES["head_down_still"]
+            hidden = " with the face hidden" if p.face_box is None else ""
+            out.append(AlertCandidate(
+                "head_down_still", f"t{p.track_id}", obs.t, 0.6,
+                f"Head bowed far lower than the rest of the class{hidden} and not moving for "
+                f"{obs.t - win[0][0]:.0f} s, not writing: how a phone on the desk or in the lap is read.",
+                [p.box], p.track_id, cat, sev, wt))
+        for tid in [t for t in hist if obs.t - hist[t][-1][0] > 15]:
+            del hist[tid]
+        return out
+
+    def _speaking(self, tid: int) -> bool:
+        m = [v for t, v in self._mouth.get(tid, []) if self.now - t <= 6]
+        if len(m) < 3:
+            return False
+        mean = sum(m) / len(m)
+        sd = (sum((v - mean) ** 2 for v in m) / len(m)) ** 0.5
+        return sd >= 0.035 and max(m) - min(m) >= 0.09
+
+    def _talking(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """Two neighbours talking: turned to each other, or one turned to the other with the mouth moving."""
+        if "talking" in self.blocked:
+            return []
+        for p in obs.persons:
+            if p.mouth is not None:
+                self._mouth[p.track_id] = [x for x in self._mouth.get(p.track_id, []) if obs.t - x[0] <= 8] + [(obs.t, p.mouth)]
+        out, active = [], set()
+        g = self.gaze.g
+        for p in obs.persons:
+            a = g.get(p.track_id)
+            if a is None or a.run_start is None or a.cls not in ("left", "right") or a.target_tid is None:
+                continue
+            b = g.get(a.target_tid)
+            mutual = (b is not None and b.run_start is not None and b.cls in ("left", "right") and b.target_tid == p.track_id)
+            speaking = self._speaking(p.track_id) or (b is not None and self._speaking(a.target_tid))
+            if not (mutual or speaking):
+                continue
+            pair = tuple(sorted((p.track_id, a.target_tid)))
+            if pair in active:
+                continue
+            active.add(pair)
+            start = self._talk_start.setdefault(pair, obs.t)
+            for tid in pair:
+                self._flag(tid, "talking", obs.t, 4)
+            if obs.t - start >= 3.0 and obs.t - self._talk_last.get(pair, -1e9) >= 90:
+                self._talk_last[pair] = obs.t
+                cat, sev, wt, _ = EVENT_TYPES["talking"]
+                why = "turned to each other" if mutual else "turned to a neighbour"
+                if speaking:
+                    why += ", mouth moving"
+                boxes = [q.box for q in obs.persons if q.track_id in pair]
+                out.append(AlertCandidate(
+                    "talking", f"t{pair[0]}-t{pair[1]}", obs.t, 0.7 if (mutual and speaking) else 0.55,
+                    f"{self.name_of(pair[0])} and {self.name_of(pair[1])} were talking ({why}) for "
+                    f"{obs.t - start:.0f} s or more.", boxes, p.track_id, cat, sev, wt,
+                    also=[t for t in pair if t != p.track_id]))
+        self._talk_start = {k: v for k, v in self._talk_start.items() if k in active}
+        return out
+
+    def _photos(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """A phone held by a student and pointed at a monitor, laptop or paper: taking a photo of the exam."""
+        if "phone_photo" in self.blocked:
+            return []
+        screens = [o for o in obs.objects if o.label in ("tv", "laptop", "book")]
+        desk = [o for o in obs.objects if o.label in ("mouse", "keyboard")]
+        out, seen = [], set()
+        held = {id(ph): tid for tid, ph in obs.held_phones}
+        for ph in list(obs.phones) + [ph for _, ph in obs.held_phones]:
+            if ph.score < self.rules.phone_min_score or not screens:
+                continue
+            cx, cy = ph.center
+            if any(o.box[0] <= cx <= o.box[2] and o.box[1] <= cy <= o.box[3] for o in desk):
+                continue  # on the keyboard or a mouse: not a raised phone
+            target = None
+            for sc in screens:
+                x1, y1, x2, y2 = sc.box
+                sh = y2 - y1
+                if sc.label == "book":  # held over the paper
+                    m = max(ph.box[2] - ph.box[0], ph.box[3] - ph.box[1]) * 0.5
+                    ok = x1 - m <= cx <= x2 + m and y1 - m <= cy <= y2
+                else:  # in front of the screen itself, not on the desk below it
+                    ok = x1 <= cx <= x2 and y1 <= cy <= y2 - 0.1 * sh
+                if ok:
+                    target = sc
+                    break
+            if target is None:
+                continue
+            if id(ph) in held:
+                tid = held[id(ph)]
+                p = next((q for q in obs.persons if q.track_id == tid), None)
+                if p is None:
+                    continue
+                holders, cost = [(0.0, p)], 0.0
+            else:
+                holders = phone_holders(ph, obs.persons)
+                if not holders:
+                    continue
+                cost, p = holders[0]
+            key = f"t{p.track_id}"
+            if key in seen:
+                continue
+            seen.add(key)
+            self._flag(p.track_id, "red flag", obs.t, 15)
+            hist = [x for x in self._photo_hist.get(key, []) if obs.t - x <= self.policy.photo_window * 0.6] + [obs.t]
+            self._photo_hist[key] = hist
+            if len(hist) < self.policy.photo_min_samples or obs.t - self._photo_last.get(key, -1e9) < 60:
+                continue
+            self._photo_last[key] = obs.t
+            what = {"tv": "a monitor", "laptop": "a laptop", "book": "paper"}[target.label]
+            close = ""
+            if len(holders) > 1 and holders[1][0] - cost < 0.15:
+                close = (f" {self.name_of(p.track_id)} and {self.name_of(holders[1][1].track_id)} sit close together; "
+                         f"the clip shows whose hand it is.")
+            cat, sev, wt, _ = EVENT_TYPES["phone_photo"]
+            out.append(AlertCandidate(
+                "phone_photo", key, obs.t, round(ph.score, 2),
+                f"Red flag: a phone was held up and pointed at {what}, which looks like taking a photo of the exam. "
+                f"A clear sign of intent to copy or share it.{close}", [ph.box, target.box, p.box], p.track_id, cat, sev, wt))
+        self._photo_hist = {k: v for k, v in self._photo_hist.items() if k in seen or (v and obs.t - v[-1] <= 3)}
+        return out
+
+    def _objects(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """A laptop or book in front of a person (the desk is below the face, in the lower box)."""
+        out, active = [], set()
+        for o in obs.objects:
+            typ = "laptop_visible" if o.label == "laptop" else "book_visible"
+            if typ in self.blocked:
+                continue
+            cx, cy = o.center
+            best = None
+            for p in obs.persons:
+                x1, y1, x2, y2 = p.box
+                w, h = x2 - x1, y2 - y1
+                if x1 - 0.3 * w <= cx <= x2 + 0.3 * w and y1 + 0.3 * h <= cy <= y2 + 0.6 * h:
+                    d = abs(cx - (x1 + x2) / 2)
+                    if best is None or d < best[0]:
+                        best = (d, p)
+            if best is None:
+                continue
+            p = best[1]
+            k = (p.track_id, typ)
+            active.add(k)
+            start = self._obj_streak.setdefault(k, obs.t)
+            last = self._obj_last.get(k, -1e9)
+            if obs.t - start >= self.policy.object_dwell_s and obs.t - last >= 300:
+                self._obj_last[k] = obs.t
+                cat, sev, wt, label = EVENT_TYPES[typ]
+                what = "A laptop" if o.label == "laptop" else "A book or notebook"
+                out.append(AlertCandidate(typ, f"t{p.track_id}", obs.t, round(o.score, 2),
+                                          f"{what} was in front of {self.name_of(p.track_id)} for "
+                                          f"{obs.t - start:.0f} s.", [o.box, p.box], p.track_id, cat, sev, wt))
+        self._obj_streak = {k: v for k, v in self._obj_streak.items() if k in active}
+        return out
+
+    def _unknown(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """A face seen clearly many times that matches nobody on the list."""
+        if self.book.gallery is None or "unknown_person" in self.blocked:
+            return []
+        out = []
+        for p in obs.persons:
+            tid = p.track_id
+            if tid in self._unknown_flagged or self.book.identity(tid).student_id is not None:
+                continue
+            n, best = self.book.faces_seen(tid)
+            if n >= 12 and best < self.book.accept - 0.15 and obs.t - self.first_seen.get(tid, obs.t) >= self.policy.unknown_after_s:
+                self._unknown_flagged.add(tid)
+                cat, sev, wt, _ = EVENT_TYPES["unknown_person"]
+                out.append(AlertCandidate("unknown_person", f"t{tid}", obs.t, round(max(0.0, 1 - best), 2),
+                                          f"Unknown #{tid} was seen clearly {n} times but matches nobody on the "
+                                          f"student list (best match {best:.2f}).", [p.box], tid, cat, sev, wt))
+        return out
+
+    def checkin(self, obs: FrameObservation | None) -> dict | None:
+        """Live check-in: who from the list is here, who is missing, who is unknown."""
+        if not self.book.names:
+            return None
+        live = {self.book.identity(p.track_id).student_id for p in (obs.persons if obs else [])}
+        rows = []
+        for sid, name in sorted(self.book.names.items(), key=lambda kv: kv[1]):
+            if sid in live:
+                st = "here"
+            elif sid in self.student_first or sid in self.verified:
+                st = "away"
+            else:
+                st = "missing"
+            v = self.verified.get(sid)
+            rows.append({"student_id": sid, "name": name, "status": st,
+                         "since_s": round(self.student_first[sid], 1) if sid in self.student_first else None,
+                         "verified": v[0] if v else None, "verified_s": round(v[1], 1) if v else None})
+        unknown = sum(1 for p in (obs.persons if obs else []) if self.book.identity(p.track_id).student_id is None)
+        return {"expected": len(rows), "here": sum(r["status"] == "here" for r in rows),
+                "verified": sum(r["verified"] is not None for r in rows), "phase": self.phase,
+                "begun_s": round(self.begun_t, 1) if self.begun_t is not None else None,
+                "seen": sum(r["status"] != "missing" for r in rows), "unknown_in_view": unknown,
+                "has_photos": self.book.gallery is not None, "students": rows}
+
+    # ------------------------------------------------------------------ scoring
+    def register(self, alert_id: int, c: AlertCandidate) -> None:
+        sid = self.book.identity(c.track_id).student_id if c.track_id is not None else None
+        if c.type == "left_seat":
+            sid = int(c.key[1:])
+        self.events.append(_Ev(alert_id, c.track_id, sid, c.t, c.weight, c.type))
+        for other in getattr(c, "also", []) or []:
+            self.events.append(_Ev(alert_id, other, self.book.identity(other).student_id, c.t, c.weight, c.type))
+
+    def dismiss(self, alert_id: int) -> None:
+        self.dismissed.add(alert_id)
+
+    def restore(self, alert_id: int) -> None:
+        self.dismissed.discard(alert_id)
+
+    def scores(self) -> dict[tuple[str, int], tuple[float, int]]:
+        """{('s', student_id) or ('t', track_id): (score 0-100, active event count)}"""
+        acc: dict[tuple[str, int], list[float]] = {}
+        for e in self.events:
+            if e.alert_id in self.dismissed or e.w <= 0:
+                continue
+            sid = e.student_id
+            if sid is None and e.track_id is not None:
+                sid = self.book.identity(e.track_id).student_id
+            key = ("s", sid) if sid is not None else ("t", e.track_id if e.track_id is not None else -1)
+            decay = math.exp(-max(0.0, self.now - e.t) / self.policy.score_decay_s)
+            acc.setdefault(key, []).append(e.w * decay)
+        # diminishing returns: the 5th small event matters less than the 1st, a phone always counts
+        res = {}
+        for k, ws in acc.items():
+            ws = sorted(ws, reverse=True)
+            total = sum(w * (0.85 ** i) for i, w in enumerate(ws))
+            res[k] = (min(100.0, round(total, 1)), len(ws))
+        return res
+
+    def level(self, score: float) -> str:
+        return "review" if score >= self.policy.review_at else "watch" if score >= self.policy.watch_at else "ok"
+
+    def snapshot(self, obs: FrameObservation | None) -> list[dict]:
+        """Everyone in the room right now, for the live panel."""
+        sc = self.scores()
+        rows = []
+        seen: set = set()
+        for p in (obs.persons if obs else []):
+            ident = self.book.identity(p.track_id)
+            key = ("s", ident.student_id) if ident.student_id is not None else ("t", p.track_id)
+            score, n = sc.get(key, (0.0, 0))
+            seen.add(key)
+            g = self.gaze.g.get(p.track_id)
+            rows.append({
+                "track_id": p.track_id, "student_id": ident.student_id, "label": ident.label(),
+                "identity": ident.source, "identity_score": round(ident.score, 2),
+                "score": score, "level": self.level(score), "events": n,
+                "face": p.face_visible, "phone": p.phone,
+                "gaze": (g.cls if g and g.run_start is not None else "fwd"),
+                "now": self.flags_now(p.track_id) + ([f"looking {g.cls}"] if g and g.run_start is not None and g.cls != "fwd"
+                                                     and self.now - g.run_start >= 1.5 else []),
+                "present": True, "box": [round(v) for v in p.box],
+            })
+        for key, (score, n) in sc.items():  # people with events who are not in view now
+            if key in seen:
+                continue
+            label = self.book.names.get(key[1], f"Student {key[1]}") if key[0] == "s" else f"Unknown #{key[1]}"
+            rows.append({"track_id": None, "student_id": key[1] if key[0] == "s" else None, "label": label,
+                         "identity": "face" if key[0] == "s" else "none", "identity_score": 0, "score": score,
+                         "level": self.level(score), "events": n, "face": False, "phone": False, "gaze": "fwd",
+                         "present": False, "box": None})
+        rows.sort(key=lambda r: (-r["score"], r["label"]))
+        return rows

@@ -1,0 +1,1168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Classroom</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Direction: a CCTV desk on an exam shift. Graphite surfaces, one sky accent, recorder timecodes.
+     Rich color lives only in the camera pictures and the exam tape. unslop by @heydamir (CC BY 4.0) */
+  :root {
+    --side: #0f0f10; --bg: #141415; --card: #19191b; --raised: #232325; --hover: #1e1e20;
+    --line: rgba(237, 237, 237, .08); --line-2: rgba(237, 237, 237, .14);
+    --t1: #ededed; --t2: #a1a1a6; --t3: #8b8b91;
+    --accent: #8ab4ff; --red: #e5484d; --amber: #e0a43a; --green: #4cc38a;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+    --sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--t1); font: 400 14px/20px var(--sans); -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  a { color: inherit; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .mono, .tc { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .t2 { color: var(--t2); } .t3 { color: var(--t3); }
+  svg.i { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .btn { height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--raised); color: var(--t1); font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: background-color .15s var(--ease), border-color .15s var(--ease), transform .12s var(--ease); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); text-decoration: none; }
+  .btn:hover { background: #2a2a2d; }
+  .btn:active { transform: scale(.98); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: var(--t1); color: #141415; border-color: var(--t1); box-shadow: none; }
+  .btn.primary:hover { background: #ffffff; }
+  .btn.stop { background: transparent; color: var(--red); border-color: rgba(229,72,77,.4); box-shadow: none; }
+  .btn.stop:hover { background: rgba(229,72,77,.08); }
+  .btn.sm { height: 32px; padding: 0 12px; }
+  .link { background: none; border: 0; padding: 0; color: var(--t2); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+  .link:hover { color: var(--t1); }
+  .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--side); border: 1px solid var(--line); }
+  .seg button { height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--t2); cursor: pointer; transition: background-color .15s var(--ease), color .15s var(--ease); }
+  .seg button[aria-pressed="true"] { background: var(--raised); color: var(--t1); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+  input.f, select.f, textarea.f { width: 100%; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--side); color: var(--t1); }
+  textarea.f { height: auto; padding: 8px 12px; resize: vertical; }
+  label.fl { display: grid; gap: 8px; color: var(--t2); font-size: 13px; }
+  .kc { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; font: 500 11px/1 var(--mono); color: var(--t2); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--t3); display: inline-block; }
+  .dot.high, .dot.review { background: var(--red); } .dot.watch { background: var(--amber); } .dot.info { background: var(--accent); } .dot.ok, .dot.here { background: var(--green); } .dot.away { background: var(--amber); } .dot.missing { background: #3a3a3e; }
+  .rec { display: inline-flex; align-items: center; gap: 8px; font: 500 12px/16px var(--mono); color: var(--t1); }
+  .rec::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+
+  .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh; }
+  aside { background: var(--side); border-right: 1px solid var(--line); padding: 20px 12px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; overflow: auto; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; height: 32px; font-weight: 600; font-size: 16px; }
+  .brand svg { width: 20px; height: 20px; }
+  nav { display: grid; gap: 2px; margin-top: 24px; }
+  .nav { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 8px; color: var(--t2); text-decoration: none; transition: background-color .15s var(--ease), color .15s var(--ease); }
+  .nav:hover { background: var(--hover); color: var(--t1); }
+  .nav[aria-current="page"] { background: var(--raised); color: var(--t1); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+  .nav .n { margin-left: auto; font: 400 12px/16px var(--mono); color: var(--t3); }
+  .sec { margin: 24px 10px 8px; font-size: 12px; color: var(--t3); }
+  .exams { display: grid; gap: 2px; }
+  .exam-link { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 8px 10px; border-radius: 8px; text-decoration: none; color: var(--t2); transition: background-color .15s var(--ease); }
+  .exam-link:hover { background: var(--hover); }
+  .exam-link[aria-current="page"] { background: var(--raised); color: var(--t1); }
+  .exam-link b { font-weight: 500; color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .exam-link small { grid-column: 1 / -1; font-size: 12px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+  .exam-link .n { font: 400 12px/20px var(--mono); color: var(--amber); }
+  .side-foot { margin-top: auto; padding: 16px 10px 0; display: grid; gap: 8px; font-size: 12px; color: var(--t3); }
+  .side-foot .row { display: flex; align-items: center; gap: 8px; }
+  main { min-width: 0; padding: 32px 32px 64px; max-width: 1560px; width: 100%; }
+  .page-head { display: flex; align-items: flex-end; gap: 24px; margin-bottom: 24px; flex-wrap: wrap; }
+  .page-head h1 { margin: 0; font-size: 28px; line-height: 34px; font-weight: 500; letter-spacing: -.01em; }
+  .page-head .sub { color: var(--t2); margin-top: 4px; }
+  .page-head .sp { flex: 1; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  .card-h { display: flex; align-items: center; gap: 12px; padding: 16px 20px 0; }
+  .card-h h2 { margin: 0; font-size: 14px; font-weight: 500; }
+  .card-h .sp { flex: 1; }
+  .empty { color: var(--t2); padding: 64px 24px; text-align: center; }
+  .empty b { display: block; color: var(--t1); font-weight: 500; font-size: 16px; margin-bottom: 4px; }
+
+  .stats { display: flex; margin-bottom: 24px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .stat { padding: 16px 32px 16px 0; margin-right: 32px; border-right: 1px solid var(--line); }
+  .stat:last-child { border-right: 0; }
+  .stat .v { font-size: 28px; line-height: 32px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 16px; color: var(--t3); font-weight: 400; }
+  .stat .k { color: var(--t2); font-size: 13px; margin-top: 4px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 24px; }
+  .tabs a { height: 32px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 8px; color: var(--t2); text-decoration: none; transition: background-color .15s var(--ease), color .15s var(--ease); }
+  .tabs a:hover { color: var(--t1); background: var(--hover); }
+  .tabs a[aria-current="page"] { color: var(--t1); background: var(--raised); }
+  .tabs .n { font: 400 12px/16px var(--mono); color: var(--amber); }
+
+  .clock { text-align: right; }
+  .clock .tc { font-size: 28px; line-height: 34px; color: var(--t1); }
+  .clock div:last-child { color: var(--t2); margin-top: 4px; }
+  #pane.enter > * { animation: rise .32s var(--ease); }
+  .ava.sm { width: 20px; height: 20px; font-size: 9px; }
+  .prow { grid-template-columns: 32px minmax(0, 1fr) auto !important; }
+  .prow .ava { position: relative; }
+  .prow .ring { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--amber); } .prow .ring.review { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--red); }
+  .done-state { display: grid; place-items: center; gap: 12px; padding: 96px 24px; text-align: center; color: var(--t2); }
+  .done-state svg { width: 40px; height: 40px; stroke: var(--green); stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .done-state svg path { stroke-dasharray: 30; stroke-dashoffset: 30; animation: draw .5s .1s var(--ease) forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .lesson-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+  .rv { padding: 16px 20px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+  .rv:first-child { border-top: 0; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pair figure { margin: 0; } .pair img, .pair .ph { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--raised); display: block; }
+  .pair figcaption { font-size: 11px; color: var(--t3); margin-top: 4px; }
+  td select.mini { height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--t2); font-size: 12px; }
+  td select.mini:hover { border-color: var(--line-2); color: var(--t1); }
+  .chart { padding: 20px; } .chart svg { width: 100%; height: 280px; display: block; }
+  .chart text { fill: var(--t3); font: 400 11px var(--mono); }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--t2); } .legend i { display: inline-block; width: 16px; height: 2px; margin-right: 8px; vertical-align: middle; }
+  .mini-list { display: grid; } .mini-list > div { display: flex; gap: 12px; align-items: center; padding: 12px 20px; border-top: 1px solid var(--line); }
+  .mini-list > div:first-child { border-top: 0; }
+  .set-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .dot.critical { background: var(--red); box-shadow: 0 0 0 3px rgba(229,72,77,.18); }
+  .flag { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(229,72,77,.12); color: #ff8e91; font-size: 12px; font-weight: 500; }
+  .flag svg { width: 12px; height: 12px; stroke: currentColor; fill: currentColor; }
+  .rank { padding: 8px 8px 12px; }
+  .rrow { display: grid; grid-template-columns: 28px minmax(0, 1fr) 40px; gap: 4px 12px; align-items: center; width: 100%; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; transition: background-color .15s var(--ease); }
+  .rrow:hover { background: var(--hover); }
+  .rrow .ava { width: 28px; height: 28px; }
+  .rrow b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+  .rrow .sc { font: 500 13px/1 var(--mono); text-align: right; color: var(--t2); }
+  .rrow .track { grid-column: 2 / 4; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+  .rrow .track i { display: block; height: 100%; border-radius: 2px; background: #5a5a60; transform-origin: left; transition: transform .4s var(--ease); }
+  .rrow .track i.watch { background: var(--amber); } .rrow .track i.review { background: var(--red); }
+  .ci-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding: 16px 20px 20px; }
+  .ci { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; justify-items: center; text-align: center; background: var(--side); transition: border-color .2s var(--ease); }
+  .ci.ok { border-color: rgba(76,195,138,.45); }
+  .ci .ava { width: 56px; height: 56px; font-size: 16px; }
+  .ci b { font-weight: 500; font-size: 13px; line-height: 18px; }
+  .ci small { font-size: 12px; color: var(--t3); }
+  .ci small.ok { color: var(--green); }
+  .students-tab { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .slist { padding: 8px; max-height: calc(100vh - 320px); overflow: auto; }
+  .slog-head { display: flex; gap: 16px; align-items: center; padding: 20px 24px; border-bottom: 1px solid var(--line); }
+  .slog-head .ava { width: 56px; height: 56px; font-size: 16px; }
+  .slog-head h3 { margin: 0; font-size: 20px; font-weight: 500; }
+  .logrow { display: grid; grid-template-columns: 64px 120px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 24px; border-top: 1px solid var(--line); cursor: pointer; transition: background-color .15s var(--ease); }
+  .logrow:hover { background: var(--hover); }
+  .logrow img, .logrow .ph { width: 120px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: #0b0b0c; display: block; }
+  .logrow.sys { cursor: default; grid-template-columns: 64px minmax(0, 1fr); } .logrow.sys:hover { background: transparent; }
+  .zone-layer { position: absolute; inset: 0; }
+  .zone-layer .z { position: absolute; border: 1px dashed rgba(237,237,237,.7); background: rgba(237,237,237,.06); border-radius: 4px; }
+  .zone-layer .z span { position: absolute; left: 6px; top: 4px; font-size: 11px; color: var(--t1); background: rgba(15,15,16,.8); padding: 0 6px; border-radius: 4px; }
+  .zone-layer.drawing { cursor: crosshair; background: rgba(0,0,0,.25); }
+  .under { display: flex; gap: 16px; align-items: center; margin-top: 12px; font-size: 13px; color: var(--t2); }
+  .rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 20px; }
+  .room { overflow: hidden; transition: border-color .15s var(--ease); }
+  .room.go { cursor: pointer; }
+  .room.go:hover { border-color: var(--line-2); }
+  .pic { position: relative; aspect-ratio: 16 / 9; background: #0b0b0c; display: grid; place-items: center; color: var(--t3); font-size: 13px; overflow: hidden; }
+  .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .3s var(--ease); }
+  .pic .tag { position: absolute; left: 12px; top: 12px; height: 24px; padding: 0 8px; border-radius: 6px; background: rgba(15,15,16,.8); display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+  .pic .count { position: absolute; left: 12px; bottom: 12px; height: 24px; padding: 0 8px; border-radius: 6px; background: rgba(15,15,16,.8); display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--t1); }
+  .pic .age { position: absolute; right: 12px; bottom: 12px; height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(15,15,16,.8); font: 400 11px/22px var(--mono); color: var(--t2); }
+  .room-b { display: flex; align-items: center; gap: 12px; padding: 16px 20px; }
+  .room-b b { font-weight: 500; font-size: 15px; }
+  .room-b .sp { flex: 1; }
+
+  .live { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+  .monitor { position: relative; border-radius: 14px; overflow: hidden; background: #0b0b0c; border: 1px solid var(--line); aspect-ratio: 16 / 9; display: grid; place-items: center; }
+  .monitor img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .monitor .tag { position: absolute; left: 12px; top: 12px; height: 28px; padding: 0 10px; border-radius: 8px; background: rgba(15,15,16,.8); display: inline-flex; align-items: center; gap: 12px; }
+  .monitor .tag.r { left: auto; right: 12px; color: var(--t2); font-size: 13px; }
+  .monitor .msg { color: var(--t2); text-align: center; padding: 24px; max-width: 380px; }
+  .tape { margin-top: 16px; padding: 16px 20px 12px; }
+  .tape-h { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; font-size: 13px; color: var(--t2); }
+  .tape-h .sp { flex: 1; }
+  .tape-h span.k { display: inline-flex; gap: 6px; align-items: center; color: var(--t3); font-size: 12px; }
+  .tape-bar { position: relative; height: 40px; border-radius: 8px; background: var(--side); border: 1px solid var(--line); overflow: hidden; }
+  .tape-bar .grid { position: absolute; inset: 0; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); background-size: 10% 100%; }
+  .tape-bar .mk { position: absolute; top: 8px; bottom: 8px; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--accent); cursor: pointer; border: 0; padding: 0; }
+  .tape-bar .mk.watch { background: var(--amber); } .tape-bar .mk.high { background: var(--red); }
+  .tape-bar .mk.critical { background: var(--red); width: 6px; margin-left: -3px; top: 4px; bottom: 4px; box-shadow: 0 0 0 2px rgba(229,72,77,.25); }
+  .tape-bar .mk.done { opacity: .35; }
+  .tape-bar .played { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(138,180,255,.06); border-right: 1px solid var(--accent); }
+  .tape-ax { display: flex; justify-content: space-between; margin-top: 8px; font: 400 12px/16px var(--mono); color: var(--t3); }
+  .side-col { display: grid; gap: 20px; }
+  .checkin { padding: 20px; }
+  .checkin .big { font-size: 32px; line-height: 36px; font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .checkin .big small { font-size: 16px; color: var(--t3); font-weight: 400; }
+  .bar { height: 4px; border-radius: 2px; background: var(--raised); margin: 12px 0 16px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: transform .4s var(--ease); transform-origin: left; }
+  .names { display: grid; gap: 8px; font-size: 13px; color: var(--t2); }
+  .names div { display: flex; align-items: center; gap: 8px; }
+  .people { padding: 8px; }
+  .prow { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 12px; align-items: center; height: 48px; padding: 0 12px; border-radius: 8px; cursor: pointer; border: 0; background: transparent; width: 100%; text-align: left; transition: background-color .15s var(--ease); }
+  .prow:hover { background: var(--hover); }
+  .prow .nm { min-width: 0; }
+  .prow .nm b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prow .nm small { display: block; font-size: 12px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; }
+  .prow .sc { font: 500 13px/1 var(--mono); color: var(--t2); }
+  .prow .sc.review { color: var(--red); } .prow .sc.watch { color: var(--amber); }
+  .fine { padding: 8px 12px 12px; font-size: 13px; color: var(--t3); }
+  summary.fine { list-style: none; } summary.fine::-webkit-details-marker { display: none; }
+
+  .review { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .queue { padding: 8px; max-height: calc(100vh - 320px); min-height: 200px; overflow: auto; }
+  .qrow { display: grid; grid-template-columns: 52px 8px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; transition: background-color .15s var(--ease); }
+  .qrow:hover { background: var(--hover); }
+  .qrow[aria-current="true"] { background: var(--raised); }
+  .qrow .tc { color: var(--t3); font-size: 12px; }
+  .qrow b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qrow small { display: block; color: var(--t2); font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qrow.done b, .qrow.done small { color: var(--t3); }
+  .detail { overflow: hidden; }
+  .detail .player { background: #0b0b0c; aspect-ratio: 16 / 9; display: grid; place-items: center; color: var(--t3); }
+  .detail .player video, .detail .player img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .detail .body { padding: 20px 24px 24px; display: grid; gap: 16px; }
+  .detail h3 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 500; }
+  .detail .meta { display: flex; gap: 16px; flex-wrap: wrap; color: var(--t2); font-size: 13px; align-items: center; margin-top: 4px; }
+  .detail p { margin: 0; color: var(--t2); max-width: 68ch; }
+  .decide { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .decide .hint { margin-left: auto; display: flex; gap: 12px; align-items: center; color: var(--t3); font-size: 12px; }
+  .menu { position: relative; }
+  .menu-pop { position: absolute; bottom: 44px; left: 0; min-width: 240px; background: var(--raised); border: 1px solid var(--line-2); border-radius: 10px; padding: 4px; display: grid; z-index: 5; box-shadow: 0 12px 32px rgba(0,0,0,.4); animation: rise .18s var(--ease); }
+  .menu-pop button { height: 34px; text-align: left; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+  .menu-pop button:hover { background: #2c2c2f; }
+  .verdict { display: flex; gap: 8px; align-items: center; color: var(--t2); }
+
+  .doc { padding: 32px 40px 40px; max-width: 1080px; }
+  .doc h2 { font-size: 20px; font-weight: 500; margin: 0 0 4px; }
+  .doc .lede { color: var(--t2); margin: 16px 0 32px; max-width: 72ch; font-size: 15px; line-height: 24px; }
+  .doc h3 { font-size: 14px; font-weight: 500; margin: 32px 0 12px; }
+  .kv { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .kv small { display: block; color: var(--t3); font-size: 12px; } .kv span { font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 400; font-size: 12px; color: var(--t3); padding: 8px 12px; border-bottom: 1px solid var(--line-2); }
+  td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 13px; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--hover); }
+  .who { display: flex; align-items: center; gap: 12px; }
+  .ava { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: var(--raised); flex: none; display: inline-grid; place-items: center; font-size: 12px; color: var(--t2); }
+  .evs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; padding: 4px 0 8px; }
+  .ev { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--side); cursor: pointer; }
+  .ev img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: #0b0b0c; }
+  .ev div { padding: 8px 12px 10px; font-size: 13px; }
+  .ev small { color: var(--t3); }
+  ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; color: var(--t2); }
+  ul.plain li { display: flex; gap: 8px; align-items: baseline; }
+
+  .faces { display: flex; gap: 4px; }
+  .faces img { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; background: var(--raised); }
+  .add-row { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--line); }
+  .drop { border: 1px dashed var(--line-2); border-radius: 12px; padding: 24px; text-align: center; color: var(--t2); cursor: pointer; transition: border-color .15s var(--ease), background-color .15s var(--ease); display: block; }
+  .drop.over { border-color: var(--accent); background: rgba(138,180,255,.05); }
+  .photo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .photo-grid figure { margin: 0; position: relative; }
+  .photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; background: var(--raised); }
+  .photo-grid figcaption { font-size: 11px; color: var(--t3); margin-top: 4px; }
+  .photo-grid button { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 6px; border: 0; background: rgba(15,15,16,.8); color: var(--t1); cursor: pointer; display: grid; place-items: center; }
+
+  .crit { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+  .crow { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 20px; border-top: 1px solid var(--line); }
+  .crow:first-child { border-top: 0; }
+  .crow b { font-weight: 500; display: block; }
+  .crow p { margin: 4px 0 0; color: var(--t2); font-size: 13px; }
+  .crow .note { color: var(--t3); font-size: 12px; margin-top: 4px; }
+  .sw { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; color: var(--t2); font-size: 13px; min-width: 132px; justify-content: flex-end; }
+  .sw input { appearance: none; width: 36px; height: 20px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line-2); position: relative; cursor: pointer; transition: background-color .15s var(--ease); margin: 0; }
+  .sw input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--t2); transition: transform .18s var(--ease), background-color .15s var(--ease); }
+  .sw input:checked { background: rgba(76,195,138,.25); border-color: rgba(76,195,138,.5); }
+  .sw input:checked::after { transform: translateX(16px); background: var(--green); }
+  .sw input:disabled { cursor: not-allowed; opacity: .6; }
+  .box { padding: 20px; }
+  .box h2 { margin: 0 0 12px; font-size: 14px; font-weight: 500; }
+
+  dialog { border: 1px solid var(--line-2); background: var(--card); color: var(--t1); border-radius: 16px; padding: 0; width: min(560px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(8,8,9,.7); }
+  dialog[open] { animation: rise .3s var(--ease); }
+  dialog.sheet { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(520px, 100vw); border-radius: 0; border-width: 0 0 0 1px; }
+  dialog.sheet[open] { animation: slide .3s var(--ease); }
+  .dlg-h { display: flex; align-items: center; gap: 12px; padding: 20px 24px; border-bottom: 1px solid var(--line); }
+  .dlg-h h2 { margin: 0; font-size: 16px; font-weight: 500; flex: 1; }
+  .dlg-b { padding: 24px; display: grid; gap: 16px; overflow: auto; max-height: calc(100vh - 80px); }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .xbtn { width: 32px; height: 32px; border-radius: 8px; border: 0; background: transparent; color: var(--t2); cursor: pointer; display: grid; place-items: center; }
+  .xbtn:hover { background: var(--raised); color: var(--t1); }
+  .err { color: var(--red); font-size: 13px; min-height: 20px; }
+  #toasts { position: fixed; right: 24px; bottom: 24px; display: grid; gap: 8px; z-index: 50; width: 360px; }
+  .toast { background: var(--raised); border: 1px solid var(--line-2); border-radius: 12px; padding: 12px 16px; display: grid; grid-template-columns: 8px 1fr; gap: 4px 12px; align-items: center; cursor: pointer; box-shadow: 0 12px 32px rgba(0,0,0,.45); animation: rise .3s var(--ease); }
+  .toast small { grid-column: 2; color: var(--t2); font-size: 12px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes slide { from { opacity: 0; transform: translateX(24px); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  @media (max-width: 1100px) { .live, .review, .crit { grid-template-columns: 1fr; } .kv { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 800px) { .shell { grid-template-columns: 1fr; } aside { position: static; height: auto; } main { padding: 24px 16px 48px; } .rooms { grid-template-columns: 1fr; } .stats { flex-wrap: wrap; } }
+</style>
+<style media="print">
+    aside, .tabs, .no-print, #toasts { display: none !important; } .shell { display: block; } main { padding: 0; max-width: none; } .ev { break-inside: avoid; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 1-1h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside>
+    <div class="brand"><svg class="i" style="stroke-width:1.75"><use href="#i-mark"/></svg>Smart Classroom</div>
+    <nav>
+      <a class="nav" href="#/rooms" data-nav="rooms"><svg class="i"><use href="#i-cam"/></svg>Rooms<span class="n" id="nRooms"></span></a>
+      <a class="nav" href="#/lessons" data-nav="lessons"><svg class="i"><use href="#i-book"/></svg>Lessons</a>
+      <a class="nav" href="#/students" data-nav="students"><svg class="i"><use href="#i-users"/></svg>Students</a>
+      <a class="nav" href="#/criteria" data-nav="criteria"><svg class="i"><use href="#i-list"/></svg>Criteria</a>
+      <a class="nav" href="#/settings" data-nav="settings" id="navSettings"><svg class="i"><use href="#i-cog"/></svg>Settings</a>
+    </nav>
+    <div class="sec">Exams</div>
+    <div class="exams" id="examNav"></div>
+    <button class="link" id="newExam" style="margin:8px 10px 0;height:32px"><svg class="i"><use href="#i-plus"/></svg>New exam</button>
+    <div class="side-foot">
+      <div class="row"><span class="dot" id="connDot"></span><span id="connText">Connecting</span></div>
+      <button class="link" id="soundBtn" style="font-size:12px"><svg class="i" style="width:14px;height:14px"><use href="#i-bell"/></svg><span id="soundTxt"></span></button>
+    </div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<dialog id="examDlg">
+  <form id="examForm">
+    <div class="dlg-h"><h2>New exam</h2><button type="button" class="xbtn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="dlg-b">
+      <div class="seg" id="typeSeg" role="group" aria-label="Exam type" style="justify-self:start"><button type="button" data-v="pc_lab" aria-pressed="true">Computer lab</button><button type="button" data-v="paper" aria-pressed="false">Paper</button></div>
+      <div class="g2"><label class="fl">Exam name<input class="f" name="exam_code" required placeholder="Databases midterm"></label><label class="fl">Room<select class="f" name="classroom_id" id="fRoom" required></select></label></div>
+      <div class="g2"><label class="fl">Student list<select class="f" name="course_id" id="fCourse"></select></label><label class="fl">Mentor<input class="f" name="supervisor_name" id="fMentor" required></label></div>
+      <div class="g2"><label class="fl">Length, minutes<input class="f" name="duration_minutes" type="number" value="90" min="1" max="480"></label><label class="fl">People in the room<input class="f" name="expected_people" type="number" min="0" placeholder="Students and mentors"></label></div>
+      <details><summary class="t2" style="cursor:pointer">Use a recording instead of the camera</summary><label class="fl" style="margin-top:12px">Video file on this computer<input class="f" name="video_path" placeholder="/Users/…/exam.mp4"></label></details>
+      <div class="err" id="examErr"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Create exam</button></div>
+    </div>
+  </form>
+</dialog>
+<dialog id="sheet" class="sheet"><div class="dlg-h"><h2 id="sheetTitle"></h2><button class="xbtn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div><div class="dlg-b" id="sheetBody"></div></dialog>
+<div id="toasts" aria-live="polite"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const KEY = () => localStorage.getItem("px_key") || "";
+const tc = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? String(h).padStart(2, "0") + ":" : "") + String(m).padStart(2, "0") + ":" + String(x).padStart(2, "0"); };
+const media = p => KEY() ? `/api${p}${p.includes("?") ? "&" : "?"}key=${encodeURIComponent(KEY())}` : `/api${p}`;
+const utc = d => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(d) ? d : d + "Z");
+const bust = u => u + (u.includes("?") ? "&" : "?") + "t=" + Date.now();
+const initials = n => String(n || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+const icon = (id, s = "") => `<svg class="i" style="${s}"><use href="#i-${id}"/></svg>`;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const SEV = { critical: "Red flag", high: "Serious", watch: "Watch", info: "Note" };
+const FLAG = `<span class="flag"><svg viewBox="0 0 24 24"><use href="#i-flag"/></svg>Red flag</span>`;
+const isFlag = a => a.severity === "critical";
+const DECISION = { event_confirmed: "Confirmed", false_positive: "Dismissed", dismissed: "Not relevant", escalated: "Escalated", pending: "To review" };
+const LEVEL = { review: "Look at this", watch: "Watch", ok: "Nothing serious" };
+
+const S = { role: null, exams: [], rooms: [], courses: [], crit: null, exam: null, alerts: [], state: null, sel: null, pending: {}, tab: "live", sound: localStorage.getItem("px_sound") !== "off", es: null };
+
+async function api(path, opts = {}) {
+  const headers = { ...(KEY() ? { "X-API-Key": KEY() } : {}), ...(opts.json ? { "Content-Type": "application/json" } : {}) };
+  const r = await fetch("/api" + path, { method: opts.method || (opts.json || opts.body ? "POST" : "GET"), headers, body: opts.json ? JSON.stringify(opts.json) : opts.body });
+  if (!r.ok) { let m = r.statusText; try { const j = await r.json(); m = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {} const e = new Error(m); e.status = r.status; throw e; }
+  return (r.headers.get("content-type") || "").includes("json") ? r.json() : r;
+}
+
+/* ------------------------------------------------------------------ boot */
+async function boot() {
+  try { S.role = (await api("/me")).role; }
+  catch (e) {
+    if (e.status === 401) { const k = prompt("Access key"); if (k) { localStorage.setItem("px_key", k); return boot(); } }
+    $("main").innerHTML = `<div class="empty"><b>No access</b>${esc(e.message)}</div>`; return;
+  }
+  $("newExam").hidden = S.role !== "admin"; $("navSettings").hidden = S.role !== "admin";
+  [S.crit, S.exams, S.rooms, S.courses] = await Promise.all([api("/proctor/criteria"), api("/exams"), api("/proctor/rooms"), api("/courses").catch(() => [])]);
+  for (const e of S.exams.filter(x => x.status !== "ended")) api(`/exams/${e.id}/alerts?status=pending`).then(a => { S.pending[e.id] = a.length; renderNav(); }).catch(() => {});
+  renderNav(); connect(); window.addEventListener("hashchange", route); route();
+  setInterval(refreshLists, 15000);
+}
+async function refreshLists() { [S.exams, S.rooms] = await Promise.all([api("/exams"), api("/proctor/rooms")]); renderNav(); }
+const roomName = id => (S.rooms.find(r => r.id === id) || {}).name || "Recording";
+function renderNav() {
+  const open = S.exams.filter(e => e.status !== "ended"), ended = S.exams.filter(e => e.status === "ended");
+  const list = [...open, ...ended.slice(0, 3)];
+  $("examNav").innerHTML = list.length ? list.map(e => `<a class="exam-link" href="#/exam/${e.id}/live" data-exam="${e.id}">
+      <b>${esc(e.exam_code)}</b><span class="n">${S.pending[e.id] || ""}</span>
+      <small>${e.running ? `<span class="rec" style="font-size:11px">REC</span>` : ""}${esc(roomName(e.classroom_id))} · ${e.running ? "live" : e.status === "ended" ? "ended" : "ready"}</small></a>`).join("") : `<div class="t3" style="padding:0 10px;font-size:13px">No exams yet</div>`;
+  $("nRooms").textContent = S.rooms.length || "";
+  markNav();
+}
+function markNav() {
+  const h = location.hash || "#/rooms";
+  document.querySelectorAll("[data-nav]").forEach(a => a.setAttribute("aria-current", h.startsWith("#/" + a.dataset.nav) ? "page" : "false"));
+  document.querySelectorAll("[data-exam]").forEach(a => a.setAttribute("aria-current", h.startsWith("#/exam/" + a.dataset.exam + "/") ? "page" : "false"));
+}
+function soundLabel() { $("soundTxt").textContent = S.sound ? "Sound on serious alerts" : "Sound off"; }
+soundLabel();
+$("soundBtn").onclick = () => { S.sound = !S.sound; localStorage.setItem("px_sound", S.sound ? "on" : "off"); soundLabel(); if (S.sound) beep(); };
+
+/* ------------------------------------------------------------------ routing */
+let stillTimer = null;
+function route() {
+  clearInterval(stillTimer); markNav();
+  const [, page, id, tab] = (location.hash || "#/rooms").split("/");
+  if (page === "exam" && id) return openExam(+id, tab || "live");
+  S.exam = null;
+  if (page === "students") return pageStudents();
+  if (page === "lessons" && id) return openLesson(+id, tab || "attendance");
+  if (page === "lessons") return pageLessons();
+  if (page === "settings") return pageSettings();
+  if (page === "criteria") return pageCriteria();
+  return pageRooms();
+}
+
+/* ------------------------------------------------------------------ rooms */
+function pageRooms() {
+  const live = S.rooms.filter(r => r.exam).length;
+  $("main").innerHTML = `<div class="page-head"><div><h1>Rooms</h1><div class="sub">${plural(S.rooms.length, "room", "rooms")} with cameras · ${live ? plural(live, "exam", "exams") + " running" : "no exam running"}</div></div><span class="sp"></span>
+      <div class="clock"><div class="tc" id="clock"></div><div id="today"></div></div></div>
+    <div class="rooms">${S.rooms.map(r => `<div class="card room ${r.exam ? "go" : ""}" data-room="${r.id}">
+      <div class="pic">${r.camera ? `<span class="msg">Connecting to the camera</span><img alt="Camera picture of ${esc(r.name)}" data-still="${r.id}" style="opacity:0"><span class="age" data-age="${r.id}" hidden></span><span class="count" data-count="${r.id}" ${r.people == null ? "hidden" : ""}>${r.people == null ? "" : plural(r.people, "person", "people") + " in view"}</span>` : `<span>No camera in this room</span>`}
+        ${r.exam ? `<span class="tag"><span class="rec">REC</span>${esc(r.exam.code)}</span>` : ""}</div>
+      <div class="room-b"><div><b>${esc(r.name)}</b><div class="t3" style="font-size:13px">${esc(r.camera ? r.camera.name : "No camera")}</div></div><span class="sp"></span>
+        ${r.exam ? `<span class="t2">Open the exam</span>` : S.role === "admin" && r.camera ? `<button class="btn sm" data-start="${r.id}">Start an exam here</button>` : `<span class="t3">Free</span>`}</div></div>`).join("")}</div>`;
+  document.querySelectorAll(".room.go").forEach(c => c.onclick = () => { const r = S.rooms.find(x => x.id === +c.dataset.room); if (r && r.exam) location.hash = `#/exam/${r.exam.id}/live`; });
+  document.querySelectorAll("[data-start]").forEach(b => b.onclick = e => { e.stopPropagation(); newExam(+b.dataset.start); });
+  const stamp = {};
+  const load = () => document.querySelectorAll("img[data-still]").forEach(img => {
+    const id = img.dataset.still, n = new Image();
+    n.onload = () => { img.src = n.src; img.style.opacity = 1; stamp[id] = Date.now(); const m = img.parentElement.querySelector(".msg"); if (m) m.remove();
+      api(`/proctor/rooms/${id}/people`).then(r => { const el = document.querySelector(`[data-count="${id}"]`); if (el && r.people != null) { el.hidden = false; el.textContent = plural(r.people, "person", "people") + " in view"; } }).catch(() => {}); };
+    n.onerror = () => { const m = img.parentElement.querySelector(".msg"); if (m) m.textContent = "The camera did not answer"; };
+    n.src = bust(media(`/proctor/rooms/${id}/still.jpg`));
+  });
+  const ages = () => document.querySelectorAll("[data-age]").forEach(el => { const t = stamp[el.dataset.age]; if (!t) return; el.hidden = false; el.textContent = `${Math.round((Date.now() - t) / 1000)} s ago`; });
+  const clock = () => { const d = new Date(); if (!$("clock")) return; $("clock").textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }); $("today").textContent = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }); };
+  clock(); load(); let tick = 0; stillTimer = setInterval(() => { clock(); ages(); if (++tick % 60 === 0) load(); }, 1000);
+}
+
+/* ------------------------------------------------------------------ exam */
+async function openExam(id, tab) {
+  if (!S.exam || S.exam.id !== id) {
+    try { S.exam = await api(`/exams/${id}`); } catch { location.hash = "#/rooms"; return; }
+    S.sel = null; S.parts = null;
+    [S.alerts, S.state] = await Promise.all([api(`/exams/${id}/alerts`), api(`/exams/${id}/state`).catch(() => null)]);
+    if (S.state && !S.state.samples && !S.exam.running) S.state = null;
+    S.alerts.sort((a, b) => b.video_time_s - a.video_time_s);
+    S.seen = null; if (!S.exam.running && S.exam.samples) api(`/exams/${id}/participants`).then(p => { S.seen = p.length; renderStats(); }).catch(() => {});
+    S.pending[id] = S.alerts.filter(a => a.status === "pending").length; renderNav();
+  }
+  S.tab = tab; renderExam();
+}
+const phase = () => S.exam && S.exam.running ? ((S.state && S.state.phase) || (S.exam.exam_begun_s == null && S.exam.course_id ? "checkin" : "exam")) : null;
+async function beginExam() {
+  const ci = S.state && S.state.checkin, left = ci ? ci.expected - ci.verified : 0;
+  if (left > 0 && !confirm(`${plural(left, "student is", "students are")} not verified yet. Start the exam anyway?`)) return;
+  try { await api(`/exams/${S.exam.id}/begin`, { method: "POST" }); S.exam = await api(`/exams/${S.exam.id}`); if (S.state) S.state.phase = "exam"; toast("The exam has started", "Events are raised from now on"); renderExam(); }
+  catch (e) { toast("Could not start the exam", e.message, "high"); }
+}
+const examType = ex => ((ex.rules || {}).policy || {}).exam_type === "pc_lab" ? "Computer lab exam" : "Paper exam";
+function renderExam() {
+  const ex = S.exam, pend = S.alerts.filter(a => a.status === "pending").length;
+  $("main").innerHTML = `<div class="page-head"><div><h1>${esc(ex.exam_code)}</h1><div class="sub">${esc(roomName(ex.classroom_id))} · ${examType(ex)} · Mentor ${esc(ex.supervisor_name)}${ex.last_error && !ex.running ? ` · <span style="color:var(--red)">${esc(ex.last_error)}</span>` : ""}</div></div><span class="sp"></span>
+      <div class="no-print" style="display:flex;gap:8px">${ex.running ? `${phase() === "checkin" ? `<button class="btn primary" id="beginBtn">Start the exam</button>` : ""}<button class="btn stop" id="stopBtn">Stop monitoring</button>`
+        : ex.status === "ended" ? "" : `<button class="btn primary" id="startBtn">${ex.course_id && ex.exam_begun_s == null ? "Start check-in" : "Start monitoring"}</button>`}</div></div>
+    <div class="stats" id="stats"></div>
+    <div class="tabs no-print"><a href="#/exam/${ex.id}/live" aria-current="${S.tab === "live" ? "page" : "false"}">Live</a><a href="#/exam/${ex.id}/students" aria-current="${S.tab === "students" ? "page" : "false"}">Students</a><a href="#/exam/${ex.id}/review" id="revTab" aria-current="${S.tab === "review" ? "page" : "false"}">Review${pend ? ` <span class="n">${pend}</span>` : ""}</a><a href="#/exam/${ex.id}/report" aria-current="${S.tab === "report" ? "page" : "false"}">Report</a></div>
+    <div id="pane"></div>`;
+  if ($("startBtn")) $("startBtn").onclick = () => monitor(true);
+  if ($("stopBtn")) $("stopBtn").onclick = () => monitor(false);
+  if ($("beginBtn")) $("beginBtn").onclick = beginExam;
+  renderStats();
+  ({ live: paneLive, students: paneStudents, review: paneReview, report: paneReport }[S.tab] || paneLive)();
+  $("pane").classList.add("enter"); setTimeout(() => $("pane") && $("pane").classList.remove("enter"), 400);
+}
+async function monitor(start) {
+  const ex = S.exam;
+  if (!start && !confirm("Stop monitoring? The exam ends and cannot be restarted.")) return;
+  const b = $(start ? "startBtn" : "stopBtn"); if (b) { b.disabled = true; b.textContent = start ? "Starting" : "Stopping"; }
+  try { S.exam = await api(`/exams/${ex.id}/monitor/${start ? "start" : "stop"}`, { method: "POST", json: start ? { annotated_video: false, checkin: true } : {} }); S.state = null; await refreshLists(); renderExam(); }
+  catch (e) { toast("Could not " + (start ? "start" : "stop"), e.message, "high"); renderExam(); }
+}
+function tween(el) {
+  el.querySelectorAll("[data-n]").forEach(n => { const to = +n.dataset.n, from = +(n.dataset.prev || 0); if (from === to) { n.textContent = to; return; }
+    const t0 = performance.now(), d = 400; const step = now => { const k = Math.min(1, (now - t0) / d), e = 1 - Math.pow(1 - k, 3); n.textContent = Math.round(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); });
+}
+const PREV = {};
+function renderStats() {
+  const el = $("stats"); if (!el) return;
+  if (!S.state && S.exam && !S.exam.running && S.exam.samples) {
+    const pend = S.alerts.filter(a => a.status === "pending").length, conf = S.alerts.filter(a => a.status === "event_confirmed" || a.status === "escalated").length;
+    const len = S.exam.monitoring_started_at && S.exam.monitoring_ended_at && !S.exam.video_path ? (new Date(S.exam.monitoring_ended_at) - new Date(S.exam.monitoring_started_at)) / 1000 : S.exam.samples * 0.5;
+    el.innerHTML = `<div class="stat"><div class="v">${S.seen ?? "–"}</div><div class="k">People seen</div></div><div class="stat"><div class="v">${S.alerts.length}</div><div class="k">Events raised</div></div><div class="stat"><div class="v">${conf}</div><div class="k">Confirmed</div></div><div class="stat"><div class="v" style="${pend ? "color:var(--amber)" : ""}">${pend}</div><div class="k">Not reviewed</div></div><div class="stat"><div class="v tc">${tc(len)}</div><div class="k">Monitored</div></div>`;
+    return;
+  }
+  const ci = S.state && S.state.checkin, pend = S.alerts.filter(a => a.status === "pending").length;
+  const serious = S.alerts.filter(a => (a.severity === "high" || isFlag(a)) && a.status === "pending").length;
+  const flags = S.alerts.filter(a => isFlag(a) && a.status !== "false_positive" && a.status !== "dismissed").length;
+  el.innerHTML = [
+    ci ? `<div class="stat"><div class="v">${ci.verified}<small> of ${ci.expected}</small></div><div class="k">${phase() === "checkin" ? "Verified so far" : "Checked in"}</div></div>`
+       : `<div class="stat"><div class="v">${S.state ? S.state.people : "–"}${S.state && S.state.expected != null ? `<small> of ${S.state.expected}</small>` : ""}</div><div class="k">People in view</div></div>`,
+    `<div class="stat"><div class="v" data-n="${pend}" data-prev="${PREV.p ?? pend}">${pend}</div><div class="k">To review</div></div>`,
+    `<div class="stat"><div class="v" style="${flags ? "color:var(--red)" : ""}">${flags}</div><div class="k">Red flags</div></div>`,
+    `<div class="stat"><div class="v" style="${serious ? "color:var(--red)" : ""}" data-n="${serious}" data-prev="${PREV.s ?? serious}">${serious}</div><div class="k">Serious, not reviewed</div></div>`,
+    `<div class="stat"><div class="v tc">${S.state ? tc(S.state.t) : "--:--"}</div><div class="k">${phase() === "checkin" ? "Check-in time" : "Exam time"}</div></div>`].join("");
+  tween(el); PREV.p = pend; PREV.s = serious;
+}
+
+/* live */
+function paneLive() {
+  const ex = S.exam, ph = phase();
+  const monitor = `<div class="monitor" id="monitor">${ex.running ? `<span class="msg">Waiting for the first analysed picture</span><img id="liveImg" alt="Live camera with names" src="${media(`/exams/${ex.id}/live.mjpg`)}" onload="this.previousElementSibling&&this.previousElementSibling.classList.contains('msg')&&this.previousElementSibling.remove();drawZones()"><div class="zone-layer" id="zones"></div><span class="tag"><span class="rec">${ph === "checkin" ? "CHECK-IN" : "REC"}</span><span class="tc t2" id="liveTc">${S.state ? tc(S.state.t) : ""}</span></span><span class="tag r">${esc(roomName(ex.classroom_id))}</span>`
+      : `<div class="msg">${ex.status === "ended" ? "This exam has ended. See Students, Review and Report" : ex.course_id ? "Press Start check-in when students are seated. Each student looks at the camera for a few seconds to be verified, then you start the exam" : "Press Start monitoring when the students are seated"}</div>`}</div>
+    <div class="under no-print">${ex.running ? `<button class="link" id="zoneBtn">Mark the mentor area</button><span class="t3" id="zoneHint">People inside it are never tracked</span><span style="flex:1"></span>${S.state && S.state.staff ? `<span class="t3">${plural(S.state.staff, "mentor", "mentors")} not tracked</span>` : ""}` : ""}</div>`;
+  if (ph === "checkin") {
+    $("pane").innerHTML = `<div class="live"><div>${monitor}</div><div class="side-col"><div class="card checkin" id="checkin"></div></div></div>
+      <div class="card" style="margin-top:20px"><div class="card-h"><h2>Face check-in</h2><span class="sp"></span><span class="t3" style="font-size:12px">Ask each student to look at the camera for 3 seconds</span></div><div class="ci-grid" id="ciGrid"></div></div>`;
+  } else {
+    $("pane").innerHTML = `<div class="live"><div>${monitor}
+        <div class="card tape"><div class="tape-h"><span>Exam tape</span><span class="sp"></span><span class="k"><span class="dot critical"></span>Red flag</span><span class="k"><span class="dot high"></span>Serious</span><span class="k"><span class="dot watch"></span>Watch</span><span class="k"><span class="dot info"></span>Note</span></div><div class="tape-bar" id="tape"></div><div class="tape-ax"><span>00:00</span><span id="tapeEnd"></span></div></div>
+      </div><div class="side-col"><div class="card checkin" id="checkin"></div><div class="card"><div class="card-h"><h2>Most suspicious first</h2><span class="sp"></span><a class="link" style="font-size:12px" href="#/exam/${ex.id}/students">All logs</a></div><div class="rank" id="people"></div></div></div></div>`;
+  }
+  renderTape(); renderCheckin(); renderPeople(); bindZones();
+}
+function tapeTotal() {
+  const ex = S.exam, maxT = Math.max(0, ...S.alerts.map(a => a.video_time_s), S.state ? S.state.t : 0);
+  if (!ex.running && ex.monitoring_started_at && ex.monitoring_ended_at && !ex.video_path) return Math.max(60, (utc(ex.monitoring_ended_at) - utc(ex.monitoring_started_at)) / 1000, maxT * 1.05);
+  if (!ex.running) return Math.max(60, maxT * 1.08);
+  return ex.video_path ? Math.max(60, ex.samples * 0.5, maxT * 1.05) : Math.max(ex.duration_minutes * 60, maxT);
+}
+function renderTape() {
+  const el = $("tape"); if (!el) return;
+  const T = tapeTotal();
+  el.innerHTML = `<div class="grid"></div>${S.state ? `<div class="played" style="width:${Math.min(100, S.state.t / T * 100)}%"></div>` : ""}` +
+    S.alerts.map(a => `<button class="mk ${a.severity || "info"} ${a.status !== "pending" ? "done" : ""}" style="left:${a.video_time_s / T * 100}%" data-a="${a.id}" title="${esc((a.person || "Room") + " · " + a.label + " · " + tc(a.video_time_s))}" aria-label="${esc(a.label)} at ${tc(a.video_time_s)}"></button>`).join("");
+  $("tapeEnd").textContent = tc(T);
+  el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { S.sel = +b.dataset.a; location.hash = `#/exam/${S.exam.id}/review`; });
+  if ($("liveTc") && S.state) $("liveTc").textContent = tc(S.state.t);
+}
+function renderCheckin() {
+  const el = $("checkin"); if (!el) return;
+  const ci = S.state && S.state.checkin, ph = phase();
+  if (!ci) { el.innerHTML = `<div class="t2" style="font-size:13px">Check-in</div><p class="t2" style="margin:8px 0 0">${S.exam.course_id ? "Students are verified by face when check-in starts" : "This exam has no student list, so people are shown as Unknown"}</p>`; renderCiGrid(); return; }
+  const waiting = ci.students.filter(s => !s.verified);
+  el.innerHTML = `<div class="t2" style="font-size:13px">${ph === "checkin" ? "Face check-in" : "Checked in"}</div><div class="big">${ci.verified}<small> of ${ci.expected} verified</small></div>
+    <div class="bar"><i style="transform:scaleX(${ci.expected ? ci.verified / ci.expected : 0})"></i></div>
+    ${!ci.has_photos ? `<p class="t2" style="margin:0 0 12px;font-size:13px">Nobody on this list has photos yet, so faces cannot be matched. Verify students by hand below, and add photos in Students</p>` : ""}
+    ${ph === "checkin" ? `<p class="t2" style="margin:0;font-size:13px">${waiting.length ? `${plural(waiting.length, "student", "students")} still to verify. Nothing is flagged until you press Start the exam` : "Everyone is verified. You can start the exam"}</p>`
+      : `<div class="names">${waiting.slice(0, 5).map(s => `<div>${avatar(s.student_id, s.name, "", true)}${esc(s.name)}<span class="t3" style="margin-left:auto">${s.status === "missing" ? "not seen" : "not verified"}</span></div>`).join("")}${waiting.length > 5 ? `<div class="t3">and ${waiting.length - 5} more</div>` : ""}
+      ${ci.unknown_in_view ? `<div><span class="dot"></span>${plural(ci.unknown_in_view, "person", "people")} not recognised</div>` : ""}</div>`}`;
+  renderCiGrid();
+}
+function renderCiGrid() {
+  const el = $("ciGrid"); if (!el) return;
+  const ci = S.state && S.state.checkin;
+  if (!ci) { el.innerHTML = `<div class="t2">Waiting for the camera</div>`; return; }
+  const rows = [...ci.students].sort((a, b) => (!!b.verified - !!a.verified) || a.name.localeCompare(b.name));
+  el.innerHTML = rows.map(s => `<div class="ci ${s.verified ? "ok" : ""}">${avatar(s.student_id, s.name)}<b>${esc(s.name)}</b>
+    ${s.verified ? `<small class="ok">✓ ${s.verified === "mentor" ? "Verified by mentor" : "Face verified"} ${s.verified_s != null ? tc(s.verified_s) : ""}</small>` : `<small>${s.status === "here" ? "In the room, look at the camera" : "Waiting"}</small><button class="link" style="font-size:12px" data-verify="${s.student_id}">Verify by hand</button>`}</div>`).join("");
+  el.querySelectorAll("[data-verify]").forEach(b => b.onclick = async () => { try { await api(`/exams/${S.exam.id}/checkin/${b.dataset.verify}`, { method: "POST" }); const s = S.state.checkin.students.find(x => x.student_id === +b.dataset.verify); if (s) { s.verified = "mentor"; s.verified_s = S.state.t; S.state.checkin.verified++; } renderCheckin(); renderStats(); } catch (e) { toast("Not saved", e.message, "high"); } });
+}
+const lastEvent = r => { const a = S.alerts.find(x => (r.student_id && x.student_id === r.student_id) || (!r.student_id && r.track_id != null && x.track_id === r.track_id)); return a ? a.label : null; };
+function rankRows() {
+  if (S.state && S.state.students && S.state.students.length) return S.state.students.map(r => ({ ...r, key: r.student_id ? "s" + r.student_id : "t" + r.track_id }));
+  return (S.parts || []).map(p => ({ key: p.student_id ? "s" + p.student_id : p.label, label: p.label, student_id: p.student_id, track_id: null, score: p.score, level: p.level, events: p.events, identity: p.identity_source, present: false }));
+}
+const mine = (a, r) => (r.student_id && a.student_id === r.student_id) || (!r.student_id && r.track_id != null && a.track_id === r.track_id)
+  || (!r.student_id && a.person === r.label) || (a.type === "talking" && (a.description || "").includes(" and " + r.label + " were"));
+function flagsOf(r) { return S.alerts.filter(a => isFlag(a) && a.status !== "false_positive" && a.status !== "dismissed" && ((r.student_id && a.student_id === r.student_id) || (!r.student_id && r.track_id != null && a.track_id === r.track_id) || (!r.student_id && a.person === r.label))).length; }
+function rankHTML(rows, limit) {
+  const sorted = [...rows].sort((a, b) => (flagsOf(b) - flagsOf(a)) || (b.score - a.score) || a.label.localeCompare(b.label));
+  const flagged = sorted.filter(r => r.score > 0 || flagsOf(r)), rest = sorted.filter(r => !(r.score > 0 || flagsOf(r)));
+  const row = r => { const f = flagsOf(r); return `<button class="rrow" data-p="${esc(r.key)}">${avatar(r.student_id, r.label)}<b><span style="overflow:hidden;text-overflow:ellipsis">${esc(r.label)}</span>${f ? FLAG : ""}</b><span class="sc">${Math.round(r.score)}</span><span class="track"><i class="${f ? "review" : r.level}" style="transform:scaleX(${Math.min(1, r.score / 100)})"></i></span></button>`; };
+  return (flagged.slice(0, limit || 99).map(row).join("") || `<div class="fine">Nothing suspicious so far</div>`) +
+    (rest.length ? `<details><summary class="fine" style="cursor:pointer">${plural(rest.length, "person", "people")} with nothing raised</summary>${rest.map(row).join("")}</details>` : "");
+}
+function renderPeople() {
+  const el = $("people"); if (!el) return;
+  const rows = rankRows();
+  if (!rows.length) { el.innerHTML = `<div class="fine">${S.exam.running ? "Finding people in the picture" : "Nobody is being watched now"}</div>`; return; }
+  const wasOpen = el.querySelector("details")?.open;
+  el.innerHTML = rankHTML(rows, 10);
+  if (wasOpen) el.querySelector("details") && (el.querySelector("details").open = true);
+  el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { location.hash = `#/exam/${S.exam.id}/students/${b.dataset.p}`; });
+}
+function avatar(sid, label, cls = "", small = false) {
+  const c = `ava ${small ? "sm" : ""} ${cls}`;
+  return sid ? `<img class="${c}" src="${media(`/proctor/students/${sid}/photo.jpg`)}" alt="" onerror="this.outerHTML='<span class=&quot;${c}&quot;>${esc(initials(label))}</span>'">` : `<span class="${c}">${esc(initials(label).replace("U#", "?"))}</span>`;
+}
+async function personSheet(key) {
+  const r = (S.state ? S.state.students : []).find(x => (x.student_id ? "s" + x.student_id : "t" + x.track_id) === key) || {};
+  const evs = S.alerts.filter(a => (r.student_id && a.student_id === r.student_id) || (!r.student_id && r.track_id != null && a.track_id === r.track_id));
+  $("sheetTitle").textContent = r.label || "Person";
+  const canName = S.exam.running && !r.student_id && r.track_id != null && S.exam.course_id;
+  $("sheetBody").innerHTML = `<div class="g2"><div><div class="t3" style="font-size:12px">Score</div><div style="font-size:28px;line-height:32px;font-weight:500" class="tc">${Math.round(r.score || 0)}</div><div class="t2">${LEVEL[r.level] || ""}</div></div>
+      <div><div class="t3" style="font-size:12px">Identified by</div><div style="margin-top:4px">${r.identity === "face" ? `Face, match ${r.identity_score}` : r.identity === "seat" ? "Seat, face not seen yet" : r.identity === "manual" ? "Mentor" : "Not identified"}</div></div></div>
+    ${canName ? `<div class="card" style="padding:16px;display:grid;gap:12px;background:var(--side)"><b style="font-weight:500">Who is this</b><select class="f" id="nameSel"><option value="">Choose a student</option></select>
+      <label class="t2" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="keepFace" checked> Remember this camera face for next time</label><button class="btn primary" id="nameSave" style="justify-self:start">Save name</button></div>` : ""}
+    <div><div class="t2" style="margin-bottom:8px">${evs.length ? plural(evs.length, "event", "events") : "Nothing raised"}</div><div class="evs">${evs.map(evCard).join("")}</div></div>
+    <a class="link" href="#/exam/${S.exam.id}/students/${esc(key)}">Open the full log</a>`;
+  bindEv($("sheetBody"));
+  if (canName) {
+    const roster = await api(`/exams/${S.exam.id}/roster`).catch(() => []);
+    $("nameSel").innerHTML += roster.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
+    $("nameSave").onclick = async () => { if (!$("nameSel").value) return; try { const res = await api(`/exams/${S.exam.id}/tracks/${r.track_id}/identity`, { json: { student_id: +$("nameSel").value, save_face: $("keepFace").checked } }); toast("Name saved", res.face_saved ? "The camera face was added to the student's photos" : "Tracked under this name from now on"); $("sheet").close(); } catch (e) { toast("Could not save", e.message, "high"); } };
+  }
+  if (!$("sheet").open) $("sheet").showModal();
+}
+function evCard(a) {
+  const img = a.has_gif ? media(`/alerts/${a.id}/clip.gif`) : a.has_evidence ? media(`/alerts/${a.id}/evidence`) : "";
+  return `<div class="ev" data-ev="${a.id}">${img ? `<img loading="lazy" src="${img}" alt="">` : `<img alt="">`}<div><span class="dot ${a.severity || "info"}" style="margin-right:8px"></span>${esc(a.label)}<br><small class="tc">${tc(a.video_time_s)}</small> <small>· ${DECISION[a.status]}</small></div></div>`;
+}
+function bindEv(root) { root.querySelectorAll("[data-ev]").forEach(e => e.onclick = () => { S.sel = +e.dataset.ev; if ($("sheet").open) $("sheet").close(); if (S.tab === "review") paneReview(); else location.hash = `#/exam/${S.exam.id}/review`; }); }
+document.addEventListener("click", e => { const c = e.target.closest("[data-close]"); if (c) c.closest("dialog").close(); });
+
+/* review */
+let RF = "pending";
+function paneReview() {
+  const list = S.alerts.filter(a => RF === "all" || a.status === "pending").sort((a, b) => a.video_time_s - b.video_time_s);
+  if (!S.sel || !S.alerts.find(a => a.id === S.sel)) S.sel = (list[0] || {}).id || null;
+  $("pane").innerHTML = `<div class="review"><div class="card"><div class="card-h"><div class="seg" role="group" aria-label="Show"><button data-rf="pending" aria-pressed="${RF === "pending"}">To review</button><button data-rf="all" aria-pressed="${RF === "all"}">All</button></div><span class="sp"></span><span class="t3 mono" style="font-size:12px">${list.length}</span></div>
+      <div class="queue">${list.length ? list.map(a => `<button class="qrow ${a.status !== "pending" ? "done" : ""}" data-q="${a.id}" aria-current="${a.id === S.sel}"><span class="tc">${tc(a.video_time_s)}</span><span class="dot ${a.severity || "info"}"></span><span><b>${esc(a.person || "Room")}</b><small>${esc(a.label)}${a.status !== "pending" ? " · " + DECISION[a.status] : ""}</small></span></button>`).join("") : `<div class="fine" style="padding:24px 12px">${RF === "pending" ? "Everything is reviewed" : "Nothing was raised"}</div>`}</div></div>
+    <div class="card detail" id="detail"></div></div>`;
+  document.querySelectorAll("[data-rf]").forEach(b => b.onclick = () => { RF = b.dataset.rf; S.sel = null; paneReview(); });
+  document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { S.sel = +b.dataset.q; paneReview(); });
+  renderDetail();
+}
+function renderDetail() {
+  const el = $("detail"); if (!el) return;
+  const a = S.alerts.find(x => x.id === S.sel);
+  if (!a) { el.innerHTML = S.alerts.length ? `<div class="done-state"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><div><b style="color:var(--t1);font-weight:500;font-size:16px">Everything is reviewed</b><br>${plural(S.alerts.length, "event", "events")} decided. The report is ready</div><a class="btn" href="#/exam/${S.exam.id}/report">Open the report</a></div>` : `<div class="empty"><b>Nothing to review</b>New events appear here as they happen</div>`; return; }
+  el.innerHTML = `<div class="player">${a.has_clip ? `<video src="${media(`/alerts/${a.id}/clip.mp4`)}" autoplay muted loop playsinline controls></video>` : a.has_evidence ? `<img src="${media(`/alerts/${a.id}/evidence`)}" alt="Snapshot of the event">` : "No picture was saved"}</div>
+    <div class="body"><div>${isFlag(a) ? `<div style="margin-bottom:8px">${FLAG}</div>` : ""}<h3>${esc(a.person || "Room")} · ${esc(a.label)}</h3>
+      <div class="meta"><span class="tc">${tc(a.video_time_s)}</span><span style="display:inline-flex;gap:8px;align-items:center"><span class="dot ${a.severity || "info"}"></span>${SEV[a.severity] || "Note"}</span>${a.duration_s ? `<span>${Math.round(a.duration_s)} s long</span>` : ""}<span>${Math.round(a.confidence * 100)}% sure</span>${!a.has_clip && a.has_evidence ? `<span class="t3">Clip is being saved</span>` : ""}
+        ${a.has_clip ? `<a class="link no-print" href="${media(`/alerts/${a.id}/clip.mp4`)}" download="event_${a.id}.mp4">${icon("down", "width:14px;height:14px")}Video</a>` : ""}${a.has_gif ? `<a class="link no-print" href="${media(`/alerts/${a.id}/clip.gif`)}" download="event_${a.id}.gif">${icon("down", "width:14px;height:14px")}GIF</a>` : ""}</div></div>
+      <p>${esc(a.description)}</p>
+      ${a.status === "pending" ? `<div class="decide no-print"><button class="btn primary" data-d="event_confirmed">Confirm</button><button class="btn" data-d="false_positive">Dismiss</button>
+          <div class="menu"><button class="btn" id="moreBtn" aria-haspopup="true">More ${icon("chev", "width:14px;height:14px")}</button></div>
+          <span class="hint"><span><span class="kc">C</span> confirm</span><span><span class="kc">D</span> dismiss</span><span><span class="kc">↓</span> next</span></span></div>`
+        : `<div class="verdict"><span class="dot ${a.status === "event_confirmed" || a.status === "escalated" ? "review" : "ok"}"></span>${DECISION[a.status]}${a.reviewer ? ` by ${esc(a.reviewer)}` : ""}${a.review_comment ? ` · ${esc(a.review_comment)}` : ""}<button class="link no-print" style="margin-left:auto" id="undo">Change</button></div>`}
+      <p class="t3" style="font-size:12px">The camera saw this. Whether a rule was broken is your decision</p></div>`;
+  el.querySelectorAll(".decide [data-d]").forEach(b => b.onclick = () => decide(a.id, b.dataset.d));
+  if ($("undo")) $("undo").onclick = () => { a.status = "pending"; renderDetail(); };
+  if ($("moreBtn")) $("moreBtn").onclick = e => {
+    e.stopPropagation(); const m = $("moreBtn").parentElement, old = m.querySelector(".menu-pop"); if (old) return old.remove();
+    m.insertAdjacentHTML("beforeend", `<div class="menu-pop"><button data-m="dismissed">Real, but not relevant</button><button data-m="escalated">Escalate to the exam committee</button><button data-m="note">Confirm with a note</button></div>`);
+    m.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { if (b.dataset.m === "note") { const n = prompt("Note for the report"); if (n !== null) decide(a.id, "event_confirmed", n); } else decide(a.id, b.dataset.m); });
+  };
+}
+document.addEventListener("click", e => { if (!e.target.closest(".menu")) document.querySelectorAll(".menu-pop").forEach(m => m.remove()); });
+document.addEventListener("keydown", e => {
+  if (S.tab !== "review" || !S.exam || e.target.closest("input,textarea,select") || document.querySelector("dialog[open]")) return;
+  const a = S.alerts.find(x => x.id === S.sel);
+  if (e.key === "c" && a && a.status === "pending") decide(a.id, "event_confirmed");
+  else if (e.key === "d" && a && a.status === "pending") decide(a.id, "false_positive");
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { const ids = [...document.querySelectorAll("[data-q]")].map(b => +b.dataset.q); const n = ids[ids.indexOf(S.sel) + (e.key === "ArrowDown" ? 1 : -1)]; if (n) { S.sel = n; paneReview(); e.preventDefault(); } }
+});
+async function decide(id, decision, comment) {
+  const reviewer = localStorage.getItem("px_name") || S.exam.supervisor_name;
+  try {
+    merge(await api(`/alerts/${id}/review`, { json: { decision, reviewer, comment: comment || null } }));
+    if (RF === "pending") { const next = S.alerts.filter(x => x.status === "pending").sort((x, y) => x.video_time_s - y.video_time_s)[0]; S.sel = next ? next.id : null; }
+    if (S.tab === "review") paneReview();
+  } catch (e) { toast("Could not save the decision", e.message, "high"); }
+}
+function merge(a) {
+  const i = S.alerts.findIndex(x => x.id === a.id); if (i >= 0) S.alerts[i] = { ...S.alerts[i], ...a }; else S.alerts.unshift(a);
+  S.pending[S.exam.id] = S.alerts.filter(x => x.status === "pending").length; renderNav(); renderStats();
+  if ($("revTab")) $("revTab").innerHTML = `Review${S.pending[S.exam.id] ? ` <span class="n">${S.pending[S.exam.id]}</span>` : ""}`;
+}
+
+/* students tab: everyone, and each person's log */
+function scoreSeries(evs, T) {
+  const pts = [], n = 60;
+  for (let i = 0; i <= n; i++) {
+    const t = T * i / n;
+    const ws = evs.filter(a => a.video_time_s <= t && a.status !== "false_positive" && a.status !== "dismissed").map(a => (a.weight || 0) * Math.exp(-(t - a.video_time_s) / 900)).sort((x, y) => y - x);
+    pts.push([t, Math.min(100, ws.reduce((s, w, k) => s + w * Math.pow(.85, k), 0))]);
+  }
+  return pts;
+}
+function scoreChart(evs, T) {
+  const W = 1000, H = 160, P = { l: 36, r: 8, t: 8, b: 24 };
+  const x = t => P.l + t / Math.max(1, T) * (W - P.l - P.r), y = v => P.t + (1 - v / 100) * (H - P.t - P.b);
+  const pts = scoreSeries(evs, T);
+  const d = pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join(" ");
+  const grid = [0, 25, 55, 100].map(v => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(237,237,237,${v === 55 ? .16 : .07})" ${v === 55 ? 'stroke-dasharray="4 4"' : ""}/><text x="${P.l - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("");
+  const marks = evs.map(a => `<circle cx="${x(a.video_time_s)}" cy="${y(Math.min(100, pts.find(p => p[0] >= a.video_time_s)?.[1] ?? 0))}" r="${isFlag(a) ? 5 : 3.5}" fill="${isFlag(a) || a.severity === "high" ? "#e5484d" : a.severity === "watch" ? "#e0a43a" : "#8ab4ff"}"/>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Score through the exam" style="width:100%;height:160px;display:block">${grid}<path d="${d} L${x(T)} ${y(0)} L${x(0)} ${y(0)} Z" fill="rgba(138,180,255,.06)"/><path d="${d}" fill="none" stroke="#8ab4ff" stroke-width="2" stroke-linejoin="round"/>${marks}
+    <text x="${P.l}" y="${H - 6}">00:00</text><text x="${W - P.r}" y="${H - 6}" text-anchor="end">${tc(T)}</text></svg>`;
+}
+async function paneStudents() {
+  if (!S.exam.running && !S.parts) S.parts = await api(`/exams/${S.exam.id}/participants`).catch(() => []);
+  const rows = rankRows();
+  const key = decodeURIComponent((location.hash.split("/")[4] || ""));
+  const sel = rows.find(r => r.key === key) || [...rows].sort((a, b) => (flagsOf(b) - flagsOf(a)) || b.score - a.score)[0];
+  $("pane").innerHTML = `<div class="students-tab"><div class="card"><div class="card-h"><h2>Everyone</h2><span class="sp"></span><span class="t3 mono" style="font-size:12px">${rows.length}</span></div><div class="slist rank" id="slist">${rows.length ? rankHTML(rows) : `<div class="fine">Nobody yet</div>`}</div></div><div class="card" id="slog"></div></div>`;
+  $("slist").querySelectorAll("details").forEach(d => d.open = true);
+  $("slist").querySelectorAll("[data-p]").forEach(b => { if (sel && b.dataset.p === sel.key) b.style.background = "var(--raised)"; b.onclick = () => { history.replaceState(null, "", `#/exam/${S.exam.id}/students/${b.dataset.p}`); paneStudents(); }; });
+  renderLog(sel);
+}
+function renderLog(r) {
+  const el = $("slog"); if (!el) return;
+  if (!r) { el.innerHTML = `<div class="empty"><b>No one to show</b>People appear when monitoring runs</div>`; return; }
+  const evs = S.alerts.filter(a => mine(a, r)).sort((a, b) => a.video_time_s - b.video_time_s);
+  const ci = S.state && S.state.checkin ? S.state.checkin.students.find(s => s.student_id === r.student_id) : null;
+  const T = tapeTotal(), f = flagsOf(r);
+  const conf = evs.filter(a => a.status === "event_confirmed" || a.status === "escalated").length;
+  const log = [];
+  if (ci && ci.verified) log.push({ t: ci.verified_s || 0, sys: `Checked in · ${ci.verified === "mentor" ? "verified by the mentor" : "face verified"}` });
+  if (S.state && S.state.begun_s != null && S.exam.exam_begun_s != null) log.push({ t: S.exam.exam_begun_s, sys: "The exam started" });
+  evs.forEach(a => log.push({ t: a.video_time_s, a }));
+  log.sort((x, y) => x.t - y.t);
+  el.innerHTML = `<div class="slog-head">${avatar(r.student_id, r.label)}<div style="flex:1;min-width:0"><h3>${esc(r.label)} ${f ? FLAG : ""}</h3><div class="t2" style="font-size:13px">${r.identity === "face" ? "Identified by face" : r.identity === "seat" ? "Identified by seat" : r.identity === "manual" ? "Named by the mentor" : "Not identified"}${ci && ci.verified ? ` · checked in ${tc(ci.verified_s)}` : ""}${r.present ? " · in the room now" : ""}</div></div>
+      <div style="text-align:right"><div style="font-size:28px;line-height:32px;font-weight:500" class="tc">${Math.round(r.score)}</div><div class="t2" style="font-size:13px">${LEVEL[r.level] || ""}</div></div></div>
+    <div style="display:flex;gap:32px;padding:16px 24px;border-bottom:1px solid var(--line)"><div><div class="t3" style="font-size:12px">Events</div><div class="tc" style="font-size:18px">${evs.length}</div></div><div><div class="t3" style="font-size:12px">Red flags</div><div class="tc" style="font-size:18px;${f ? "color:var(--red)" : ""}">${f}</div></div><div><div class="t3" style="font-size:12px">Confirmed by mentor</div><div class="tc" style="font-size:18px">${conf}</div></div>
+      ${S.exam.running && r.track_id != null ? `<span style="flex:1"></span><button class="link no-print" id="isMentor" style="font-size:13px">This is the mentor</button>${!r.student_id && S.exam.course_id ? `<button class="link no-print" id="nameIt" style="font-size:13px">Who is this</button>` : ""}` : ""}</div>
+    <div style="padding:16px 24px 8px"><div class="t2" style="font-size:13px;margin-bottom:8px">Score through the exam <span class="t3">· dashed line: look at this</span></div>${scoreChart(evs, T)}</div>
+    <div style="padding:8px 0 8px"><div class="t2" style="font-size:13px;padding:8px 24px">Log</div>
+      ${log.length ? log.map(l => l.sys ? `<div class="logrow sys"><span class="tc t3" style="font-size:12px">${tc(l.t)}</span><span class="t2">${esc(l.sys)}</span></div>`
+        : `<div class="logrow" data-ev="${l.a.id}"><span class="tc t3" style="font-size:12px">${tc(l.t)}</span>${l.a.has_gif ? `<img loading="lazy" src="${media(`/alerts/${l.a.id}/clip.gif`)}" alt="">` : l.a.has_evidence ? `<img loading="lazy" src="${media(`/alerts/${l.a.id}/evidence`)}" alt="">` : `<span class="ph"></span>`}
+          <span style="min-width:0"><span style="display:flex;gap:8px;align-items:center">${isFlag(l.a) ? FLAG : `<span class="dot ${l.a.severity || "info"}"></span>`}<b style="font-weight:500">${esc(l.a.label)}</b>${l.a.duration_s ? `<span class="t3" style="font-size:12px">${Math.round(l.a.duration_s)} s</span>` : ""}</span><span class="t2" style="font-size:13px;display:block;margin-top:2px">${esc(l.a.description)}</span></span>
+          <span class="t3" style="font-size:12px;white-space:nowrap">${DECISION[l.a.status]}</span></div>`).join("") : `<div class="fine" style="padding:8px 24px 16px">Nothing suspicious for this person</div>`}</div>`;
+  bindEv(el);
+  if ($("isMentor")) $("isMentor").onclick = async () => { if (!confirm(`Stop tracking ${r.label} as the mentor? Their open events are dismissed.`)) return; try { const res = await api(`/exams/${S.exam.id}/tracks/${r.track_id}/staff`, { method: "POST" }); toast("Not tracked any more", res.alerts_dismissed ? `${plural(res.alerts_dismissed, "event", "events")} dismissed` : "This person is the mentor"); S.alerts.forEach(a => { if (a.track_id === r.track_id && a.status === "pending") a.status = "dismissed"; }); location.hash = `#/exam/${S.exam.id}/live`; } catch (e) { toast("Not saved", e.message, "high"); } };
+  if ($("nameIt")) $("nameIt").onclick = () => personSheet(r.key);
+}
+
+/* mentor area */
+let ZONES = [];
+function zoneRect() {
+  const img = $("liveImg"), box = $("monitor"); if (!img || !box || !img.naturalWidth) return null;
+  const bw = box.clientWidth, bh = box.clientHeight, ir = img.naturalWidth / img.naturalHeight, br = bw / bh;
+  const w = ir > br ? bw : bh * ir, h = ir > br ? bw / ir : bh;
+  return { x: (bw - w) / 2, y: (bh - h) / 2, w, h };
+}
+function drawZones(drawing) {
+  const el = $("zones"), r = zoneRect(); if (!el) return;
+  if (!r) { el.innerHTML = ""; return; }
+  el.innerHTML = ZONES.map(z => `<div class="z" style="left:${r.x + z[0] * r.w}px;top:${r.y + z[1] * r.h}px;width:${(z[2] - z[0]) * r.w}px;height:${(z[3] - z[1]) * r.h}px"><span>Mentor area</span></div>`).join("");
+}
+async function bindZones() {
+  if (!$("zoneBtn")) return;
+  try { ZONES = (await api(`/proctor/rooms/${S.exam.classroom_id}/mentor-zone`)).zones || []; } catch { ZONES = []; }
+  drawZones();
+  $("zoneBtn").textContent = ZONES.length ? "Change the mentor area" : "Mark the mentor area";
+  $("zoneBtn").onclick = () => {
+    const layer = $("zones"), r0 = zoneRect(); if (!layer || !r0) return toast("Wait for the picture", "The mentor area is drawn on the live picture", "watch");
+    layer.classList.add("drawing"); $("zoneHint").textContent = "Drag a box around the mentor's desk and the board. Press Esc to cancel"; $("zoneBtn").textContent = "Clear the area";
+    $("zoneBtn").onclick = async () => { ZONES = []; await api(`/proctor/rooms/${S.exam.classroom_id}/mentor-zone`, { method: "PUT", json: { zones: [] } }); layer.classList.remove("drawing"); paneLive(); };
+    let start = null, box = null;
+    layer.onmousedown = e => { const b = layer.getBoundingClientRect(); start = [e.clientX - b.left, e.clientY - b.top]; box = document.createElement("div"); box.className = "z"; layer.appendChild(box); };
+    layer.onmousemove = e => { if (!start) return; const b = layer.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; Object.assign(box.style, { left: Math.min(x, start[0]) + "px", top: Math.min(y, start[1]) + "px", width: Math.abs(x - start[0]) + "px", height: Math.abs(y - start[1]) + "px" }); };
+    layer.onmouseup = async e => {
+      if (!start) return; const b = layer.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, r = zoneRect();
+      const z = [(Math.min(x, start[0]) - r.x) / r.w, (Math.min(y, start[1]) - r.y) / r.h, (Math.max(x, start[0]) - r.x) / r.w, (Math.max(y, start[1]) - r.y) / r.h];
+      start = null; layer.classList.remove("drawing"); layer.onmousedown = layer.onmousemove = layer.onmouseup = null;
+      try { ZONES = (await api(`/proctor/rooms/${S.exam.classroom_id}/mentor-zone`, { method: "PUT", json: { zones: [...ZONES, z] } })).zones; toast("Mentor area saved", "Nobody inside it is tracked, in this room's future exams too"); } catch (err) { toast("Not saved", err.message, "high"); }
+      paneLive();
+    };
+  };
+}
+window.addEventListener("resize", () => drawZones());
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("zones") && $("zones").classList.contains("drawing")) paneLive(); });
+
+/* report */
+async function paneReport() {
+  const ex = S.exam;
+  $("pane").innerHTML = `<div class="t2">Preparing the report</div>`;
+  const [rep, parts] = await Promise.all([api(`/exams/${ex.id}/report`), api(`/exams/${ex.id}/participants`).catch(() => [])]);
+  const live = S.state ? S.state.students : [];
+  const people = parts.length ? parts.map(p => ({ key: p.student_id ? "s" + p.student_id : p.label, label: p.label, student_id: p.student_id, score: p.score, level: p.level, first: p.first_seen_s, source: p.identity_source, face: p.has_face ? media(`/participants/${p.id}/face.jpg`) : null }))
+    : live.map(p => ({ key: p.student_id ? "s" + p.student_id : p.label, label: p.label, student_id: p.student_id, score: p.score, level: p.level, first: null, source: p.identity, face: null }));
+  const evsOf = p => S.alerts.filter(a => (p.student_id && a.student_id === p.student_id) || (!p.student_id && a.person === p.label));
+  const conf = S.alerts.filter(a => a.status === "event_confirmed" || a.status === "escalated").length;
+  const allowed = ((ex.rules || {}).policy || {}).allowed || {};
+  const notAllowed = S.crit.catalog.filter(c => !allowed[c.id]).map(c => c.title), yes = S.crit.catalog.filter(c => allowed[c.id]).map(c => c.title);
+  people.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
+  const flagged = people.filter(p => evsOf(p).length), ci = S.state && S.state.checkin;
+  $("pane").innerHTML = `<div class="card doc">
+    <div style="display:flex;align-items:flex-start;gap:16px"><div><h2>${esc(ex.exam_code)} report</h2><div class="t2">${esc(roomName(ex.classroom_id))} · ${examType(ex)} · Mentor ${esc(ex.supervisor_name)}</div></div><span style="flex:1"></span>
+      <div class="no-print" style="display:flex;gap:16px"><a class="link" href="${media(`/exams/${ex.id}/report.csv`)}">${icon("down")}CSV</a><button class="link" onclick="window.print()">${icon("print")}Print or save PDF</button></div></div>
+    ${S.alerts.some(a => isFlag(a) && a.status !== "false_positive" && a.status !== "dismissed") ? `<p style="margin:16px 0 0;display:flex;gap:12px;align-items:center">${FLAG}<span>${plural(S.alerts.filter(a => isFlag(a) && a.status !== "false_positive" && a.status !== "dismissed").length, "photo of the exam was", "photos of the exam were")} taken: a clear sign of intent to copy. See the clips below</span></p>` : ""}
+    <p class="lede">${plural(people.length, "person was", "people were")} watched${rep.samples ? ` over ${rep.samples} camera samples` : ""}. ${rep.alerts_total ? `${plural(rep.alerts_total, "event was", "events were")} raised for ${plural(flagged.length, "person", "people")}: ${conf} confirmed by the mentor, ${rep.unreviewed} not reviewed yet.` : "Nothing was raised."} Events are what the camera saw. Use only events confirmed by the mentor as evidence.</p>
+    <div class="kv"><div><small>Started</small><span>${ex.monitoring_started_at ? utc(ex.monitoring_started_at).toLocaleString([], { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false }) : "Not started"}</span></div><div><small>Raised</small><span>${rep.alerts_total}</span></div><div><small>Confirmed</small><span>${conf}</span></div><div><small>Not reviewed</small><span>${rep.unreviewed}</span></div></div>
+    <h3>Who looks most suspicious</h3><div class="rank" style="padding:0;max-width:640px" id="repRank"></div>
+    <h3>Students</h3>
+    <table><thead><tr><th>Student</th><th>Identified by</th><th class="num">Seen from</th><th class="num">Events</th><th class="num">Confirmed</th><th class="num">Score</th></tr></thead><tbody>
+    ${people.length ? people.map(p => { const ev = evsOf(p), c = ev.filter(a => a.status === "event_confirmed" || a.status === "escalated").length; return `<tr class="${ev.length ? "click" : ""}" data-r="${esc(p.key)}"><td><div class="who">${p.face ? `<img class="ava" src="${p.face}" alt="">` : avatar(p.student_id, p.label)}<span>${esc(p.label)}</span>${ev.length ? `<span class="dot ${p.level === "ok" ? "info" : p.level}"></span>` : ""}</div></td><td class="t2">${p.source === "face" ? "Face" : p.source === "seat" ? "Seat" : p.source === "manual" ? "Mentor" : "Not identified"}</td><td class="num">${p.first != null ? tc(p.first) : "–"}</td><td class="num">${ev.length}</td><td class="num">${c}</td><td class="num">${Math.round(p.score)}</td></tr>
+      ${ev.length ? `<tr data-x="${esc(p.key)}" hidden><td colspan="6"><div class="evs">${ev.map(evCard).join("")}</div></td></tr>` : ""}`; }).join("") : `<tr><td colspan="6" class="t2">Filled in while monitoring runs</td></tr>`}</tbody></table>
+    ${flagged.length ? `<p class="t3 no-print" style="font-size:12px;margin:8px 0 0">Click a student with events to see the clips</p>` : ""}
+    ${ci ? `<h3>Check-in</h3><p class="t2" style="margin:0">${ci.seen} of ${ci.expected} students on the list were recognised.${ci.students.filter(s => s.status === "missing").length ? " Not seen: " + ci.students.filter(s => s.status === "missing").map(s => esc(s.name)).join(", ") + "." : ""}</p>` : ""}
+    <h3>Rules for this exam</h3><div class="g2"><div><div class="t3" style="font-size:12px;margin-bottom:8px">Raised by the camera</div><ul class="plain">${notAllowed.map(t => `<li><span class="dot review"></span>${esc(t)}</li>`).join("")}</ul></div>
+      <div><div class="t3" style="font-size:12px;margin-bottom:8px">Allowed</div><ul class="plain">${[...yes, ...S.crit.always_allowed.slice(0, 2)].map(t => `<li><span class="dot ok"></span>${esc(t)}</li>`).join("")}</ul></div></div></div>`;
+  document.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { const x = document.querySelector(`[data-x="${CSS.escape(tr.dataset.r)}"]`); if (x) x.hidden = !x.hidden; });
+  if (!S.exam.running && !S.parts) S.parts = parts;
+  const rr = rankRows();
+  $("repRank").innerHTML = rr.length ? rankHTML(rr, 12) : `<div class="fine">No one yet</div>`;
+  $("repRank").querySelectorAll("[data-p]").forEach(b => b.onclick = () => { location.hash = `#/exam/${S.exam.id}/students/${b.dataset.p}`; });
+  bindEv($("pane"));
+}
+
+/* ------------------------------------------------------------------ students */
+let COURSE = +localStorage.getItem("px_course") || 0;
+async function pageStudents() {
+  if (!S.courses.length) S.courses = await api("/courses").catch(() => []);
+  if (!COURSE || !S.courses.find(c => c.id === COURSE)) COURSE = (S.courses[0] || {}).id || 0;
+  const roster = COURSE ? await api(`/proctor/courses/${COURSE}/roster`) : [];
+  const ready = roster.filter(s => s.faces.length >= 2).length;
+  $("main").innerHTML = `<div class="page-head"><div><h1>Students</h1><div class="sub">${roster.length ? `${ready} of ${roster.length} have enough photos to be recognised` : "No student list yet"}</div></div><span class="sp"></span>
+      ${S.role === "admin" && COURSE ? `<button class="btn" id="importBtn">${icon("down", "transform:rotate(180deg)")}Import photos</button>` : ""}
+      ${S.courses.length ? `<select class="f" id="courseSel" style="width:auto;min-width:260px" aria-label="Student list">${S.courses.map(c => `<option value="${c.id}" ${c.id === COURSE ? "selected" : ""}>${esc(c.code)} · ${esc(c.name)}</option>`).join("")}</select>` : ""}</div>
+    <div class="card"><table><thead><tr><th style="width:40%">Student</th><th>Number</th><th>Photos</th><th>Recognition</th></tr></thead><tbody>
+      ${roster.map(s => `<tr class="click" data-s="${s.id}"><td><div class="who">${s.faces[0] && s.faces[0].has_image ? `<img class="ava" src="${media(`/proctor/faces/${s.faces[0].id}.jpg`)}" alt="">` : `<span class="ava">${esc(initials(s.name))}</span>`}${esc(s.name)}</div></td><td class="mono t2" style="font-size:13px">${esc(s.number)}</td>
+        <td><div class="faces">${s.faces.slice(0, 5).map(f => f.has_image ? `<img src="${media(`/proctor/faces/${f.id}.jpg`)}" alt="">` : "").join("")}${s.faces.length ? "" : `<span class="t3">None</span>`}</div></td>
+        <td><span style="display:inline-flex;gap:8px;align-items:center">${s.faces.length >= 2 ? `<span class="dot ok"></span>Ready` : s.faces.length === 1 ? `<span class="dot watch"></span>Add one more photo` : `<span class="dot missing"></span>Needs photos`}</span></td></tr>`).join("") || `<tr><td colspan="4" class="t2">No students on this list yet</td></tr>`}
+    </tbody></table>
+    ${S.role === "admin" && COURSE ? `<form class="add-row" id="addStu"><input class="f" name="full_name" placeholder="Full name" required><input class="f" name="student_number" placeholder="Student number" required><button class="btn">${icon("plus")}Add student</button></form>` : ""}</div>
+    <p class="t3" style="margin-top:16px;font-size:13px;max-width:72ch">Use 2 to 4 clear photos per student, looking at the camera, one face per photo. A photo taken in the exam room works best. When a mentor names someone during an exam, that camera face is added here.</p>`;
+  if ($("courseSel")) $("courseSel").onchange = () => { COURSE = +$("courseSel").value; localStorage.setItem("px_course", COURSE); pageStudents(); };
+  if ($("importBtn")) $("importBtn").onclick = () => importSheet(roster);
+  document.querySelectorAll("[data-s]").forEach(tr => tr.onclick = () => studentSheet(roster.find(s => s.id === +tr.dataset.s)));
+  if ($("addStu")) $("addStu").onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { const s = await api(`/proctor/courses/${COURSE}/students`, { json: { full_name: f.get("full_name"), student_number: f.get("student_number") } }); await pageStudents(); studentSheet(s); } catch (err) { toast("Could not add the student", err.message, "high"); } };
+}
+function studentSheet(s) {
+  $("sheetTitle").textContent = s.name;
+  $("sheetBody").innerHTML = `${S.role === "admin" ? `<form id="stuEdit" class="g2" style="align-items:end"><label class="fl">Full name<input class="f" name="full_name" value="${esc(s.name)}" required></label><label class="fl">Student number<input class="f" name="student_number" value="${esc(s.number)}" required></label>
+      <div style="grid-column:1/-1;display:flex;gap:12px;align-items:center"><button class="btn sm">Save</button><span style="flex:1"></span><button type="button" class="link" id="stuRemove" style="color:var(--red);font-size:13px">Remove from this list</button></div></form>` : `<div class="t2 mono" style="font-size:13px">${esc(s.number)}</div>`}
+    <div class="photo-grid">${s.faces.map(f => `<figure>${f.has_image ? `<img src="${media(`/proctor/faces/${f.id}.jpg`)}" alt="">` : `<img alt="">`}<figcaption>${f.origin === "camera_confirmed" ? "From the camera" : "Photo"}</figcaption>${S.role === "admin" ? `<button data-del="${f.id}" aria-label="Remove photo">${icon("x", "width:14px;height:14px")}</button>` : ""}</figure>`).join("") || `<p class="t2" style="grid-column:1/-1;margin:0">No photos yet</p>`}</div>
+    ${S.role === "admin" ? `<label class="drop" id="drop"><input type="file" accept="image/*" multiple hidden id="fileIn"><span style="color:var(--t1)">Drop photos here</span><br>or click to choose files</label><div id="upMsg" class="t2" style="font-size:13px"></div>` : ""}`;
+  const done = async () => { const roster = await api(`/proctor/courses/${COURSE}/roster`); const ns = roster.find(x => x.id === s.id); pageStudents(); if (ns) studentSheet(ns); };
+  if ($("stuEdit")) $("stuEdit").onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api(`/students/${s.id}`, { method: "PATCH", json: { full_name: f.get("full_name"), student_number: f.get("student_number") } }); toast("Saved", f.get("full_name")); done(); } catch (err) { toast("Not saved", err.message, "high"); } };
+  if ($("stuRemove")) $("stuRemove").onclick = async () => { if (!confirm(`Remove ${s.name} from this list? Their photos and past results stay.`)) return; try { await api(`/courses/${COURSE}/enrollments/${s.id}`, { method: "DELETE" }); $("sheet").close(); toast("Removed from the list", s.name); pageStudents(); } catch (err) { toast("Not removed", err.message, "high"); } };
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api(`/students/${s.id}/faces/${b.dataset.del}`, { method: "DELETE" }); done(); });
+  const drop = $("drop");
+  if (drop) {
+    const send = async files => {
+      const msgs = [];
+      for (const file of files) {
+        $("upMsg").textContent = `Checking ${file.name}`;
+        const fd = new FormData(); fd.append("image", file);
+        try { await api(`/students/${s.id}/faces`, { body: fd }); msgs.push(`${file.name}: added`); }
+        catch (e) { msgs.push(`${file.name}: ${e.message}`); }
+      }
+      $("upMsg").innerHTML = msgs.map(esc).join("<br>"); setTimeout(done, 900);
+    };
+    $("fileIn").onchange = e => send([...e.target.files]);
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+    drop.ondragleave = () => drop.classList.remove("over");
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); send([...e.dataTransfer.files]); };
+  }
+  if (!$("sheet").open) $("sheet").showModal();
+}
+
+function importSheet(roster) {
+  $("sheetTitle").textContent = "Import photos";
+  $("sheetBody").innerHTML = `<p class="t2" style="margin:0">Drop many photos at once. Name each file after the student, for example <span class="mono">Karimov Daler.jpg</span> or <span class="mono">240023001 Karimov Daler.jpg</span>. You check every proposal before anything is saved.</p>
+    <label class="drop" id="impDrop"><input type="file" accept="image/*" multiple hidden id="impIn"><span style="color:var(--t1)">Drop photos here</span><br>or click to choose files</label><div id="impBody"></div>`;
+  const run = async files => {
+    if (!files.length) return;
+    $("impBody").innerHTML = `<p class="t2">Checking ${plural(files.length, "photo", "photos")}: faces, quality, duplicates</p>`;
+    const fd = new FormData(); files.forEach(f => fd.append("files", f));
+    let b; try { b = await api("/imports", { body: fd }); } catch (e) { $("impBody").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    const opts = it => { const p = it.proposal || {}; return `<select class="f" data-i="${it.index}" style="height:32px"><option value="skip" ${p.action === "skip" ? "selected" : ""}>Skip this photo</option>
+        <option value="new" ${p.action === "new" ? "selected" : ""}>New student: ${esc(p.full_name || it.file)}</option>
+        ${roster.map(r => `<option value="s${r.id}" ${p.action === "existing" && p.student_id === r.id ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select>`; };
+    $("impBody").innerHTML = `<div style="display:grid;gap:12px">${b.items.map(it => `<div style="display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center">
+        ${it.stored ? `<img src="${media(`/imports/${b.batch_id}/photos/${it.index}`)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:8px;background:var(--raised)">` : `<span class="ava" style="width:64px;height:64px;border-radius:8px">?</span>`}
+        <div style="display:grid;gap:4px"><span class="mono t3" style="font-size:12px">${esc(it.file)}</span>${opts(it)}${(it.notes || []).map(n => `<span style="font-size:12px;color:var(--amber)">${esc(n)}</span>`).join("")}</div></div>`).join("")}</div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" id="impOk">Save to this list</button><button class="btn" id="impNo">Discard</button></div>`;
+    $("impNo").onclick = async () => { await api(`/imports/${b.batch_id}`, { method: "DELETE" }).catch(() => {}); $("sheet").close(); };
+    $("impOk").onclick = async () => {
+      const decisions = [...document.querySelectorAll("[data-i]")].map(sel => { const it = b.items.find(x => x.index === +sel.dataset.i), v = sel.value;
+        return v === "skip" ? { index: it.index, action: "skip" } : v === "new" ? { index: it.index, action: "new", full_name: it.proposal.full_name || it.file, student_number: it.proposal.student_number } : { index: it.index, action: "existing", student_id: +v.slice(1) }; });
+      try { await api(`/imports/${b.batch_id}/confirm`, { json: { decisions, course_id: COURSE } }); $("sheet").close(); toast("Photos saved", `${decisions.filter(d => d.action !== "skip").length} added`); pageStudents(); }
+      catch (e) { toast("Not saved", e.message, "high"); }
+    };
+  };
+  $("impIn").onchange = e => run([...e.target.files]);
+  const d = $("impDrop"); d.ondragover = e => { e.preventDefault(); d.classList.add("over"); }; d.ondragleave = () => d.classList.remove("over");
+  d.ondrop = e => { e.preventDefault(); d.classList.remove("over"); run([...e.dataTransfer.files]); };
+  if (!$("sheet").open) $("sheet").showModal();
+}
+
+/* ------------------------------------------------------------------ criteria */
+let CT = localStorage.getItem("px_ctype") || "pc_lab";
+function pageCriteria() {
+  const C = S.crit, vals = C.values[CT];
+  const row = c => `<div class="crow"><span class="dot ${vals[c.id] ? "ok" : c.severity === "high" ? "high" : c.severity === "info" ? "info" : "watch"}"></span>
+      <div><b>${esc(c.title)}</b><p>${esc(c.detail)}</p>${c.note ? `<div class="note">${esc(c.note)}</div>` : ""}</div>
+      <label class="sw">${vals[c.id] ? "Allowed" : "Not allowed"}<input type="checkbox" data-c="${c.id}" ${vals[c.id] ? "checked" : ""} ${S.role !== "admin" ? "disabled" : ""} aria-label="${esc(c.title)} allowed"></label></div>`;
+  const no = C.catalog.filter(c => !vals[c.id]), yes = C.catalog.filter(c => vals[c.id]);
+  $("main").innerHTML = `<div class="page-head"><div><h1>Criteria</h1><div class="sub">What the camera raises in each type of exam. New exams copy these rules when they are created</div></div><span class="sp"></span>
+      <div class="seg" role="group" aria-label="Exam type">${Object.entries(C.presets).map(([k, v]) => `<button data-t="${k}" aria-pressed="${CT === k}">${esc(v)}</button>`).join("")}</div></div>
+    <div class="crit"><div style="display:grid;gap:20px">
+        <div class="card"><div class="card-h" style="padding-bottom:8px"><h2>Not allowed</h2><span class="sp"></span><span class="t3" style="font-size:12px">raised for the mentor</span></div><div>${no.map(row).join("") || `<div class="fine" style="padding:16px 20px">Everything is allowed</div>`}</div></div>
+        <div class="card"><div class="card-h" style="padding-bottom:8px"><h2>Allowed</h2><span class="sp"></span><span class="t3" style="font-size:12px">never raised</span></div><div>${yes.map(row).join("") || `<div class="fine" style="padding:16px 20px">Nothing extra is allowed</div>`}</div></div></div>
+      <div style="display:grid;gap:20px"><div class="card box"><h2>Always allowed</h2><ul class="plain">${C.always_allowed.map(t => `<li><span class="dot ok"></span>${esc(t)}</li>`).join("")}</ul></div>
+        <div class="card box"><h2>The camera cannot see</h2><ul class="plain" style="gap:12px">${C.not_detected.map(t => `<li style="display:block"><span style="color:var(--t1)">${esc(t.title)}</span><br><span style="font-size:13px">${esc(t.why)}</span></li>`).join("")}</ul></div></div></div>`;
+  document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { CT = b.dataset.t; localStorage.setItem("px_ctype", CT); pageCriteria(); });
+  document.querySelectorAll("[data-c]").forEach(i => i.onchange = async () => {
+    try { const r = await api("/proctor/criteria", { method: "PUT", json: { exam_type: CT, allowed: { [i.dataset.c]: i.checked } } }); S.crit.values = r.values; pageCriteria(); toast("Saved", `New ${C.presets[CT].toLowerCase()}s use this rule`); }
+    catch (e) { toast("Not saved", e.message, "high"); i.checked = !i.checked; }
+  });
+}
+
+/* ------------------------------------------------------------------ lessons (attendance + activity) */
+const STATE_DOT = { present: "ok", absent: "review", excused: "info", needs_review: "watch", not_recognized: "missing" };
+const STATE_TXT = { present: "Present", absent: "Absent", excused: "Excused", needs_review: "Check", not_recognized: "Not seen yet" };
+const LSTATUS = { scheduled: "Ready", running: "Taking attendance", reviewing: "Check and finalize", finalized: "Finalized" };
+const courseName = id => { const c = S.courses.find(x => x.id === id); return c ? `${c.code} · ${c.name}` : "Course"; };
+async function pageLessons() {
+  if (!S.courses.length) S.courses = await api("/courses").catch(() => []);
+  const ls = await api("/sessions").catch(() => []);
+  const sums = await Promise.all(ls.slice(0, 30).map(l => api(`/sessions/${l.id}/attendance`).catch(() => null)));
+  $("main").innerHTML = `<div class="page-head"><div><h1>Lessons</h1><div class="sub">Attendance by face and a class activity summary, per lesson</div></div><span class="sp"></span><button class="btn primary" id="newLesson">${icon("plus")}New lesson</button></div>
+    <div class="card"><table><thead><tr><th>Lesson</th><th>Course</th><th>Room</th><th>Status</th><th class="num">Present</th></tr></thead><tbody>
+    ${ls.length ? ls.slice(0, 30).map((l, i) => { const m = sums[i]; return `<tr class="click" data-l="${l.id}"><td>${esc(l.title || "Lesson " + l.id)}</td><td class="t2">${esc(courseName(l.course_id))}</td><td class="t2">${esc(roomName(l.classroom_id))}</td>
+      <td><span style="display:inline-flex;gap:8px;align-items:center"><span class="dot ${l.status === "running" ? "high" : l.status === "finalized" ? "ok" : l.status === "reviewing" ? "watch" : ""}"></span>${LSTATUS[l.status] || esc(l.status)}</span></td>
+      <td class="num">${m ? `${m.counts.present} of ${m.total_enrolled}` : "–"}</td></tr>`; }).join("") : `<tr><td colspan="5" class="t2">No lessons yet</td></tr>`}</tbody></table></div>`;
+  document.querySelectorAll("[data-l]").forEach(tr => tr.onclick = () => location.hash = `#/lessons/${tr.dataset.l}/attendance`);
+  $("newLesson").onclick = lessonDialog;
+}
+function lessonDialog() {
+  $("sheetTitle").textContent = "New lesson";
+  $("sheetBody").innerHTML = `<form id="lf" style="display:grid;gap:16px">
+    <label class="fl">Course<select class="f" name="course_id" required>${S.courses.map(c => `<option value="${c.id}">${esc(c.code)} · ${esc(c.name)}</option>`).join("")}</select></label>
+    <label class="fl">Room<select class="f" name="classroom_id" required>${S.rooms.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select></label>
+    <label class="fl">Title<input class="f" name="title" value="${new Date().toLocaleDateString([], { day: "numeric", month: "long" })} lecture"></label>
+    <details><summary class="t2" style="cursor:pointer">Use a recording instead of the camera</summary><label class="fl" style="margin-top:12px">Video file on this computer<input class="f" name="video_path"></label></details>
+    <div class="err" id="lfErr"></div><button class="btn primary" style="justify-self:start">Create lesson</button></form>`;
+  $("lf").onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target);
+    try { const l = await api("/sessions", { json: { course_id: +f.get("course_id"), classroom_id: +f.get("classroom_id"), title: f.get("title") || null, video_path: f.get("video_path") || null } }); $("sheet").close(); location.hash = `#/lessons/${l.id}/attendance`; }
+    catch (err) { $("lfErr").textContent = err.message; } };
+  if (!$("sheet").open) $("sheet").showModal();
+}
+let LS_ = null;
+async function openLesson(id, tab) {
+  if (!S.courses.length) S.courses = await api("/courses").catch(() => []);
+  const [sess, sum, revs] = await Promise.all([api(`/sessions`).then(a => a.find(x => x.id === id)), api(`/sessions/${id}/attendance`), api(`/sessions/${id}/reviews`).catch(() => [])]);
+  if (!sess) { location.hash = "#/lessons"; return; }
+  LS_ = { sess, sum, revs, tab };
+  renderLesson();
+  if (sess.status === "running") stillTimer = setInterval(async () => {
+    if (!location.hash.startsWith(`#/lessons/${id}/`)) return clearInterval(stillTimer);
+    const [s2, m2, r2] = await Promise.all([api(`/sessions`).then(a => a.find(x => x.id === id)), api(`/sessions/${id}/attendance`), api(`/sessions/${id}/reviews`).catch(() => [])]);
+    const changed = s2.status !== LS_.sess.status; LS_ = { ...LS_, sess: s2, sum: m2, revs: r2 };
+    if (changed) { clearInterval(stillTimer); renderLesson(); } else if (LS_.tab === "attendance") { renderLessonStats(); renderRoster(); renderChecks(); const img = $("lessonCam"); if (img) img.src = bust(img.dataset.src); }
+  }, 3000);
+}
+function renderLesson() {
+  const { sess, sum, tab } = LS_;
+  const pend = LS_.revs.length;
+  const photoBtn = sess.status !== "running" && sess.status !== "finalized" ? `<label class="link" style="cursor:pointer">${icon("plus")}Class photo<input type="file" accept="image/*" hidden id="lPhoto"></label>` : "";
+  const action = sess.status === "scheduled" ? `<button class="btn primary" id="lStart">Take attendance</button>`
+    : sess.status === "running" ? `<button class="btn stop" id="lStop">Stop the camera</button>`
+    : sess.status === "reviewing" ? `<button class="btn primary" id="lFinal" ${pend ? "disabled title='Check the unsure faces first'" : ""}>Finalize</button>` : "";
+  $("main").innerHTML = `<div class="page-head"><div><h1>${esc(sess.title || "Lesson " + sess.id)}</h1><div class="sub">${esc(sum.course.code)} · ${esc(sum.course.name)} · ${esc(sum.classroom)} · ${esc(sum.source)}</div></div><span class="sp"></span>
+      <div class="no-print" style="display:flex;gap:16px;align-items:center"><a class="link" href="${media(`/sessions/${sess.id}/attendance.csv`)}">${icon("down")}CSV</a><a class="link" href="${media(`/sessions/${sess.id}/attendance.pdf`)}">${icon("down")}PDF</a>${photoBtn}${action}</div></div>
+    <div class="stats" id="lstats"></div>
+    <div class="tabs no-print"><a href="#/lessons/${sess.id}/attendance" aria-current="${tab === "attendance" ? "page" : "false"}">Attendance${pend ? ` <span class="n">${pend}</span>` : ""}</a><a href="#/lessons/${sess.id}/activity" aria-current="${tab === "activity" ? "page" : "false"}">Activity</a></div>
+    <div id="pane"></div>`;
+  renderLessonStats();
+  if ($("lPhoto")) $("lPhoto").onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append("image", f); toast("Checking the photo", "Finding faces"); try { const r = await api(`/sessions/${sess.id}/attendance/photo`, { body: fd }); toast("Photo checked", `${r.faces} faces, ${r.newly_present} newly present${r.sent_to_review ? `, ${r.sent_to_review} to check` : ""}`); openLesson(sess.id, "attendance"); } catch (err) { toast("Photo not used", err.message, "high"); } };
+  if ($("lStart")) $("lStart").onclick = async () => { try { await api(`/sessions/${sess.id}/attendance/start`, { json: {} }); openLesson(sess.id, "attendance"); } catch (e) { toast("Could not start", e.message, "high"); } };
+  if ($("lStop")) $("lStop").onclick = async () => { try { await api(`/sessions/${sess.id}/attendance/stop`, { method: "POST" }); openLesson(sess.id, "attendance"); } catch (e) { toast("Could not stop", e.message, "high"); } };
+  if ($("lFinal")) $("lFinal").onclick = async () => { if (!confirm("Finalize? Students not recognised are marked absent and the list is locked.")) return; try { await api(`/sessions/${sess.id}/finalize`, { json: { mark_unrecognized_absent: true } }); openLesson(sess.id, "attendance"); toast("Attendance finalized", "CSV and PDF are ready"); } catch (e) { toast("Could not finalize", e.message, "high"); } };
+  (tab === "activity" ? paneActivity : paneAttendance)();
+  $("pane").classList.add("enter"); setTimeout(() => $("pane") && $("pane").classList.remove("enter"), 400);
+}
+function renderLessonStats() {
+  const m = LS_.sum, el = $("lstats"); if (!el) return;
+  el.innerHTML = `<div class="stat"><div class="v">${m.counts.present}<small> of ${m.total_enrolled}</small></div><div class="k">Present</div></div>
+    <div class="stat"><div class="v" style="${LS_.revs.length ? "color:var(--amber)" : ""}">${LS_.revs.length}</div><div class="k">Faces to check</div></div>
+    <div class="stat"><div class="v">${m.counts.not_recognized + m.counts.absent}</div><div class="k">${LS_.sess.status === "finalized" ? "Absent" : "Not seen yet"}</div></div>
+    <div class="stat"><div class="v">${m.attendance_percent ?? 0}<small>%</small></div><div class="k">Attendance</div></div>
+    <div class="stat"><div class="v">${m.window_minutes || 10}<small> min</small></div><div class="k">Camera window</div></div>`;
+}
+function paneAttendance() {
+  const { sess } = LS_;
+  const room = S.rooms.find(r => r.id === sess.classroom_id), camId = room && room.camera ? room.camera.id : null;
+  $("pane").innerHTML = `<div class="lesson-grid"><div class="card"><table><thead><tr><th>Student</th><th>Status</th><th class="num">Seen at</th><th class="num">Match</th><th></th></tr></thead><tbody id="roster"></tbody></table></div>
+    <div class="side-col">${sess.status === "running" && camId && !sess.video_path ? `<div class="monitor" style="aspect-ratio:16/9"><img id="lessonCam" data-src="${media(`/cameras/${camId}/snapshot.jpg?agent=attendance`)}" src="${bust(media(`/cameras/${camId}/snapshot.jpg?agent=attendance`))}" alt="Camera" onerror="this.style.opacity=0"><span class="tag"><span class="rec">REC</span><span class="t2">attendance</span></span></div>` : ""}
+      <div class="card"><div class="card-h" style="padding-bottom:12px"><h2>Check these faces</h2><span class="sp"></span><span class="t3 mono" style="font-size:12px" id="revN"></span></div><div id="checks"></div></div></div></div>`;
+  renderRoster(); renderChecks();
+}
+function renderRoster() {
+  const el = $("roster"); if (!el) return;
+  const order = { needs_review: 0, not_recognized: 1, absent: 2, excused: 3, present: 4 };
+  const rows = [...LS_.sum.students].sort((a, b) => order[a.state] - order[b.state] || a.full_name.localeCompare(b.full_name));
+  const locked = LS_.sess.status === "finalized";
+  el.innerHTML = rows.map(r => `<tr><td><div class="who">${avatar(r.student_id, r.full_name)}<span>${esc(r.full_name)}<br><small class="t3 mono">${esc(r.student_number)}</small></span></div></td>
+    <td><span style="display:inline-flex;gap:8px;align-items:center"><span class="dot ${STATE_DOT[r.state]}"></span>${esc(r.state === "present" && r.method !== "auto" ? "Present, by teacher" : STATE_TXT[r.state])}</span></td>
+    <td class="num">${r.video_time_s != null ? tc(r.video_time_s) : r.recognized_at ? utc(r.recognized_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "–"}</td>
+    <td class="num">${r.similarity != null ? r.similarity.toFixed(2) : "–"}</td>
+    <td style="text-align:right">${locked ? "" : `<select class="mini" data-set="${r.student_id}" aria-label="Set status for ${esc(r.full_name)}"><option value="">Set</option><option value="present">Present</option><option value="absent">Absent</option><option value="excused">Excused</option></select>`}</td></tr>`).join("");
+  el.querySelectorAll("[data-set]").forEach(s => s.onchange = async () => { if (!s.value) return; try { await api(`/sessions/${LS_.sess.id}/attendance/${s.dataset.set}`, { method: "PUT", json: { status: s.value } }); LS_.sum = await api(`/sessions/${LS_.sess.id}/attendance`); LS_.revs = await api(`/sessions/${LS_.sess.id}/reviews`).catch(() => []); renderLessonStats(); renderRoster(); renderChecks(); } catch (e) { toast("Not saved", e.message, "high"); } });
+}
+function renderChecks() {
+  const el = $("checks"); if (!el) return;
+  $("revN").textContent = LS_.revs.length || "";
+  el.innerHTML = LS_.revs.length ? LS_.revs.map(r => `<div class="rv"><div class="pair"><figure>${r.has_crop ? `<img src="${media(`/reviews/${r.id}/crop`)}" alt="">` : `<div class="ph"></div>`}<figcaption>Camera</figcaption></figure><figure>${avatar(r.candidate_student_id, r.candidate_name).replace('class="ava', 'style="width:100%;height:auto;aspect-ratio:1;border-radius:8px" class="ava')}<figcaption>Photo on file</figcaption></figure></div>
+      <div><b style="font-weight:500">${esc(r.candidate_name)}?</b><div class="t2" style="font-size:13px">Match ${r.similarity.toFixed(2)}${r.second_similarity != null ? `, next best ${r.second_similarity.toFixed(2)}` : ""}${r.video_time_s != null ? ` · ${tc(r.video_time_s)}` : ""}</div></div>
+      <label class="t2" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" data-keep="${r.id}" checked> Remember this camera face</label>
+      <div style="display:flex;gap:8px"><button class="btn primary sm" data-yes="${r.id}">Yes, it is</button><button class="btn sm" data-no="${r.id}">No</button></div></div>`).join("")
+    : `<div class="fine" style="padding:8px 20px 20px">${LS_.sess.status === "scheduled" ? "Unsure matches appear here while the camera runs" : "Nothing to check"}</div>`;
+  const res = async (id, confirm) => { try { await api(`/reviews/${id}/resolve`, { json: { confirm, add_reference: confirm && !!document.querySelector(`[data-keep="${id}"]`)?.checked } }); LS_.revs = await api(`/sessions/${LS_.sess.id}/reviews`).catch(() => []); LS_.sum = await api(`/sessions/${LS_.sess.id}/attendance`); renderLessonStats(); renderRoster(); renderChecks(); if (!LS_.revs.length && LS_.sess.status === "reviewing") renderLesson(); } catch (e) { toast("Not saved", e.message, "high"); } };
+  el.querySelectorAll("[data-yes]").forEach(b => b.onclick = () => res(+b.dataset.yes, true));
+  el.querySelectorAll("[data-no]").forEach(b => b.onclick = () => res(+b.dataset.no, false));
+}
+async function paneActivity() {
+  const id = LS_.sess.id;
+  $("pane").innerHTML = `<div class="t2">Loading</div>`;
+  const rep = await api(`/sessions/${id}/activity`);
+  const run = rep.runs[rep.runs.length - 1];
+  const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
+  const startBar = `<div style="display:flex;gap:12px;align-items:center" class="no-print">${rep.running ? `<span class="rec">Analysing</span><button class="btn stop sm" id="aStop">Stop</button>` : `<button class="btn sm" id="aStart">${run ? "Analyse again" : "Start activity analysis"}</button>`}</div>`;
+  if (!run) { $("pane").innerHTML = `<div class="card"><div class="empty"><b>No activity analysis for this lesson yet</b>A general class is rated, not judged like an exam: every student gets a behaviour rating from what the camera sees (facing the front, phone, head on the desk, talking, raised hands), plus a summary of the whole class every 5 minutes.<div style="margin-top:16px;display:flex;justify-content:center">${startBar}</div></div></div>`; bindAct(id); return; }
+  const sm = run.summary, ws = run.windows;
+  $("pane").innerHTML = `<div class="stats" style="margin-bottom:20px"><div class="stat"><div class="v">${sm.people_median}${sm.people_max > sm.people_median ? `<small> to ${sm.people_max}</small>` : ""}</div><div class="k">People</div></div>
+      <div class="stat"><div class="v">${pct(sm.facing_front_share)}</div><div class="k">Facing the front</div></div><div class="stat"><div class="v">${pct(sm.head_down_share)}</div><div class="k">Heads down</div></div>
+      <div class="stat"><div class="v">${sm.phone_events}</div><div class="k">Phones seen</div></div><div class="stat"><div class="v">${sm.hand_raise_events ?? "–"}</div><div class="k">Hands raised</div></div></div>
+    <div class="card chart"><div style="display:flex;align-items:center;gap:16px;margin-bottom:12px"><h2 style="margin:0;font-size:14px;font-weight:500">Through the lesson</h2><span style="flex:1"></span><div class="legend"><span><i style="background:var(--accent)"></i>Facing the front</span><span><i style="background:var(--t3)"></i>Heads down</span><span><i style="background:rgba(237,237,237,.18);height:8px;width:10px"></i>People</span></div>${startBar}</div>${actChart(ws)}
+      <p class="t3" style="font-size:12px;margin:12px 0 0">${plural(sm.windows, "period", "periods")} of ${Math.round(run.window_s / 60)} min, ${sm.windows_with_good_visibility} with enough faces visible. Shaded periods had too few visible faces and are left out of the shares.</p></div>
+    ${ratingsCard(run.ratings || [], rep.running)}
+    ${run.episodes.length ? `<div class="card" style="margin-top:20px"><div class="card-h" style="padding-bottom:8px"><h2>Moments</h2></div><div class="mini-list">${run.episodes.slice(0, 12).map(e => `<div><span class="tc t3" style="font-size:12px;width:56px">${tc(e.start_s)}</span><span>${esc((e.kind || e.type || "").replace(/_/g, " "))}</span><span class="t3" style="margin-left:auto;font-size:12px">${e.duration_s != null ? Math.round(e.duration_s) + " s" : ""}${e.track != null ? " · person #" + e.track : ""}</span></div>`).join("")}</div></div>` : ""}
+    <p class="t3" style="font-size:12px;max-width:80ch;margin-top:16px">${esc((rep.limitations || []).slice(0, 2).join(" "))}</p>`;
+  bindAct(id);
+}
+const RATING = { "good": ["ok", "Good"], "fair": ["watch", "Fair"], "needs attention": ["high", "Needs attention"], "not enough data": ["", "Not enough data"] };
+function ratingsCard(rows, running) {
+  if (!rows.length) return `<div class="card" style="margin-top:20px"><div class="card-h" style="padding-bottom:8px"><h2>Behaviour ratings</h2></div><p class="t3" style="font-size:13px;margin:0">${running ? "The first ratings appear after the first 5 minutes." : "No students were seen long enough to rate."}</p></div>`;
+  const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
+  const mins = v => v ? `${v} min` : "–";
+  return `<div class="card" style="margin-top:20px"><div class="card-h" style="padding-bottom:8px"><h2>Behaviour ratings</h2><span class="t3" style="font-size:12px;margin-left:auto">Lowest first${running ? " · updates every 5 min" : ""}</span></div>
+    <table><thead><tr><th>Student</th><th>Rating</th><th class="num">Facing the front</th><th class="num">Phone</th><th class="num">Head on the desk</th><th class="num">Talking</th><th class="num">Hands raised</th><th class="num">Seen</th></tr></thead><tbody>
+    ${rows.map(r => { const [cls, txt] = RATING[r.level] || ["", r.level]; return `<tr><td>${esc(r.name)}</td><td><span class="dot ${cls}" style="margin-right:8px"></span>${txt}${r.score != null ? ` <span class="t3 tc">${r.score}</span>` : ""}</td><td class="num">${pct(r.facing_front_share)}</td><td class="num">${mins(r.phone_min)}</td><td class="num">${mins(r.head_on_desk_min)}</td><td class="num">${mins(r.talking_min)}</td><td class="num">${r.hands_raised || "–"}</td><td class="num t3">${r.seen_min} min</td></tr>`; }).join("")}
+    </tbody></table>
+    <p class="t3" style="font-size:12px;margin:0;padding:12px 20px 16px">Rating out of 100: phone time counts most, then head on the desk, turning away and talking; each raised hand adds a little. Writing with the head down and standing at the board are normal in a lesson and never count against a student.</p></div>`;
+}
+function bindAct(id) {
+  if ($("aStart")) $("aStart").onclick = async () => { try { await api(`/sessions/${id}/activity/start`, { json: { duration_minutes: 90, window_seconds: 300 } }); paneActivity(); } catch (e) { toast("Could not start", e.message, "high"); } };
+  if ($("aStop")) $("aStop").onclick = async () => { try { await api(`/sessions/${id}/activity/stop`, { method: "POST" }); paneActivity(); } catch (e) { toast("Could not stop", e.message, "high"); } };
+}
+function actChart(ws) {
+  if (!ws.length) return `<div class="fine">No periods yet</div>`;
+  const W = 1000, H = 280, P = { l: 40, r: 12, t: 12, b: 28 }, T0 = ws[0].start_s, T1 = ws[ws.length - 1].end_s || T0 + 1;
+  const x = t => P.l + (t - T0) / Math.max(1, T1 - T0) * (W - P.l - P.r), y = v => P.t + (1 - v) * (H - P.t - P.b);
+  const mid = w => (w.start_s + w.end_s) / 2;
+  const line = k => { const pts = ws.filter(w => w.visibility === "ok" && w[k] != null).map(w => [x(mid(w)), y(w[k])]); if (!pts.length) return ""; return `<path d="${pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ")}" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` + pts.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3"/>`).join(""); };
+  const grid = [0, .25, .5, .75, 1].map(v => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(237,237,237,.08)"/><text x="${P.l - 8}" y="${y(v) + 4}" text-anchor="end">${v * 100}%</text>`).join("");
+  const low = ws.filter(w => w.visibility !== "ok").map(w => `<rect x="${x(w.start_s)}" y="${P.t}" width="${Math.max(1, x(w.end_s) - x(w.start_s))}" height="${H - P.t - P.b}" fill="rgba(237,237,237,.03)"/>`).join("");
+  const ticks = [0, .25, .5, .75, 1].map(f => { const t = T0 + f * (T1 - T0); return `<text x="${x(t)}" y="${H - 8}" text-anchor="${f === 0 ? "start" : f === 1 ? "end" : "middle"}">${tc(t)}</text>`; }).join("");
+  const pmax = Math.max(1, ...ws.map(w => w.people_median || 0));
+  const bars = ws.map(w => { const bw = Math.max(2, x(w.end_s) - x(w.start_s) - 4), h = (w.people_median || 0) / pmax * (H - P.t - P.b) * .35; return `<rect x="${x(w.start_s) + 2}" y="${H - P.b - h}" width="${bw}" height="${h}" rx="2" fill="rgba(237,237,237,.07)"><title>${w.people_median} people</title></rect>`; }).join("");
+  const none = !ws.some(w => w.visibility === "ok") ? `<text x="${(P.l + W - P.r) / 2}" y="${H / 2 - 20}" text-anchor="middle" style="font-size:13px;fill:#a1a1a6">Too few faces were visible to measure where people looked</text>` : "";
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Facing the front and heads down through the lesson">${low}${grid}${bars}${ticks}${none}
+    <g stroke="#8b8b91" fill="#8b8b91">${line("head_down_share")}</g><g stroke="#8ab4ff" fill="#8ab4ff">${line("facing_front_share")}</g></svg>`;
+}
+
+/* ------------------------------------------------------------------ settings */
+async function pageSettings() {
+  const [courses, rooms, cams] = await Promise.all([api("/courses"), api("/classrooms"), api("/cameras").catch(() => [])]);
+  S.courses = courses;
+  $("main").innerHTML = `<div class="page-head"><div><h1>Settings</h1><div class="sub">Courses, rooms and cameras</div></div><span class="sp"></span><button class="link" id="purgeBtn" title="Evidence is kept 30 days by default">Delete evidence past its keep time</button></div>
+    <div class="set-grid"><div class="card"><div class="card-h" style="padding-bottom:8px"><h2>Courses</h2><span class="sp"></span><span class="t3 mono" style="font-size:12px">${courses.length}</span></div>
+        <div class="mini-list">${courses.map(c => `<div><span class="mono t2" style="font-size:13px;width:72px">${esc(c.code)}</span><span>${esc(c.name)}</span><span class="t3" style="margin-left:auto;font-size:12px">${esc(c.term || "")}</span></div>`).join("")}</div>
+        <form class="add-row" id="addCourse"><input class="f" name="name" placeholder="Course name" required><input class="f" name="code" placeholder="Code" required><button class="btn">${icon("plus")}Add</button></form></div>
+      <div class="card"><div class="card-h" style="padding-bottom:8px"><h2>Rooms</h2><span class="sp"></span><span class="t3 mono" style="font-size:12px">${rooms.length}</span></div>
+        <div class="mini-list">${rooms.map(r => `<div><span>${esc(r.name)}</span><select class="mini" data-room="${r.id}" style="margin-left:auto;height:32px;padding:0 8px;border-radius:8px;border:1px solid var(--line-2);background:var(--side);color:var(--t1)" aria-label="Camera for ${esc(r.name)}"><option value="">No camera</option>${cams.map(k => `<option value="${k.id}" ${k.id === r.camera_id ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></div>`).join("")}</div>
+        <form class="add-row" id="addRoom" style="grid-template-columns:2fr auto"><input class="f" name="name" placeholder="Room name, for example 415-CS Lab 3" required><button class="btn">${icon("plus")}Add</button></form></div>
+      <div class="card" style="grid-column:1/-1"><div class="card-h" style="padding-bottom:8px"><h2>Cameras</h2><span class="sp"></span><button class="link" id="dssBtn">Find DSS cameras</button></div>
+        <div class="mini-list">${cams.map(k => `<div><span class="dot ${k.active ? "ok" : ""}"></span><span>${esc(k.name)}</span><span class="mono t3" style="margin-left:auto;font-size:12px">${esc(k.source_masked)}</span><button class="link" style="font-size:13px" data-test="${k.id}">Test</button></div>`).join("") || `<div class="t2">No cameras</div>`}</div>
+        <div id="dssList"></div>
+        <form class="add-row" id="addCam" style="grid-template-columns:1fr 2fr auto"><input class="f" name="name" placeholder="Camera name" required><input class="f" name="source" placeholder="rtsp://user:pass@ip:554/… or dss://channel-id" required><button class="btn">${icon("plus")}Add</button></form></div></div>`;
+  const reload = () => pageSettings().then(refreshLists);
+  document.querySelectorAll("[data-test]").forEach(b => b.onclick = async () => { b.textContent = "Testing"; try { const r = await api(`/cameras/${b.dataset.test}/health`); b.textContent = r.ok === false ? "No picture" : "Works"; toast(r.ok === false ? "The camera did not send a picture" : "The camera works", r.width ? `${r.width}×${r.height}` : (r.error || "")); } catch (err) { b.textContent = "Failed"; toast("Camera test failed", err.message, "high"); } });
+  if ($("purgeBtn")) $("purgeBtn").onclick = async () => { try { const r = await api("/admin/purge-evidence", { method: "POST" }); toast("Old evidence deleted", plural(r.removed_files || 0, "file", "files") + " past their keep time"); } catch (err) { toast("Not done", err.message, "high"); } };
+  $("addCourse").onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api("/courses", { json: { name: f.get("name"), code: f.get("code") } }); reload(); } catch (err) { toast("Not added", err.message, "high"); } };
+  $("addRoom").onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api("/classrooms", { json: { name: f.get("name") } }); reload(); } catch (err) { toast("Not added", err.message, "high"); } };
+  $("addCam").onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api("/cameras", { json: { name: f.get("name"), source: f.get("source") } }); reload(); } catch (err) { toast("Not added", err.message, "high"); } };
+  document.querySelectorAll("[data-room]").forEach(s => s.onchange = async () => { try { await api(`/classrooms/${s.dataset.room}`, { method: "PATCH", json: { camera_id: s.value ? +s.value : null } }); toast("Saved", "Camera assigned"); refreshLists(); } catch (err) { toast("Not saved", err.message, "high"); } });
+  $("dssBtn").onclick = async () => {
+    $("dssList").innerHTML = `<div class="fine" style="padding:12px 20px">Asking the DSS server</div>`;
+    try { const r = await api("/dahua/channels"); const chans = r.channels || [];
+      $("dssList").innerHTML = `<div class="mini-list" style="border-top:1px solid var(--line)">${chans.map((c, i) => `<div><span class="dot ${c.online ? "ok" : ""}"></span><span>${esc(c.name || c.channel_name)}</span><button class="btn sm" style="margin-left:auto" data-dss="${i}">Add</button></div>`).join("")}</div>`;
+      document.querySelectorAll("[data-dss]").forEach(b => b.onclick = async () => { const c = chans[+b.dataset.dss]; try { await api("/cameras", { json: { name: c.name || c.channel_name, source: c.source || ("dss://" + (c.channel_id || c.id)) } }); reload(); } catch (err) { toast("Not added", err.message, "high"); } });
+    } catch (err) { $("dssList").innerHTML = `<div class="fine" style="padding:12px 20px">${esc(err.message)}</div>`; }
+  };
+}
+
+/* ------------------------------------------------------------------ new exam */
+let ETYPE = "pc_lab";
+function segType() { document.querySelectorAll("#typeSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === ETYPE))); }
+function newExam(roomId) {
+  $("fRoom").innerHTML = S.rooms.map(r => `<option value="${r.id}" ${r.id === roomId ? "selected" : ""}>${esc(r.name)}${r.camera ? "" : " (no camera)"}</option>`).join("");
+  $("fCourse").innerHTML = `<option value="">None, people stay Unknown</option>` + S.courses.map(c => `<option value="${c.id}">${esc(c.code)} · ${esc(c.name)}</option>`).join("");
+  $("fMentor").value = localStorage.getItem("px_name") || "";
+  const pickType = () => { ETYPE = /lab/i.test((S.rooms.find(r => r.id === +$("fRoom").value) || {}).name || "") ? "pc_lab" : "paper"; segType(); };
+  $("fRoom").onchange = pickType; pickType();
+  $("examErr").textContent = ""; $("examDlg").showModal();
+}
+document.querySelectorAll("#typeSeg button").forEach(b => b.onclick = () => { ETYPE = b.dataset.v; segType(); });
+$("newExam").onclick = () => newExam();
+$("examForm").addEventListener("submit", async e => {
+  e.preventDefault(); const f = new FormData(e.target), g = k => (f.get(k) || "").toString().trim();
+  const body = { exam_code: g("exam_code"), classroom_id: +g("classroom_id"), course_id: g("course_id") ? +g("course_id") : null, supervisor_name: g("supervisor_name"),
+    duration_minutes: +g("duration_minutes") || 90, video_path: g("video_path") || null, keep_evidence: true,
+    rules: { expected_people: g("expected_people") ? +g("expected_people") : null, policy: { exam_type: ETYPE } } };
+  try { const ex = await api("/exams", { json: body }); $("examDlg").close(); e.target.reset(); localStorage.setItem("px_name", body.supervisor_name); await refreshLists(); location.hash = `#/exam/${ex.id}/live`; }
+  catch (err) { $("examErr").textContent = err.message; }
+});
+
+/* ------------------------------------------------------------------ live updates */
+function connect() {
+  if (S.es) S.es.close();
+  S.es = new EventSource(media("/live/stream"));
+  S.es.onopen = () => { $("connDot").className = "dot ok"; $("connText").textContent = "Live updates on"; };
+  S.es.onerror = () => { $("connDot").className = "dot watch"; $("connText").textContent = "Reconnecting"; };
+  const on = (k, fn) => S.es.addEventListener(k, e => { try { const m = JSON.parse(e.data); fn(m.exam_id, m.data); } catch (err) { console.error(err); } });
+  on("alert", (eid, a) => {
+    if (S.exam && S.exam.id === eid) { merge({ ...a, reviewer: null, review_comment: null }); S.alerts.sort((x, y) => y.video_time_s - x.video_time_s); if (S.tab === "live") { renderTape(); renderPeople(); } else if (S.tab === "review") paneReview(); else if (S.tab === "students") paneStudents(); }
+    else { S.pending[eid] = (S.pending[eid] || 0) + 1; renderNav(); }
+    const ex = S.exams.find(x => x.id === eid);
+    toast(`${a.person || "Room"} · ${a.label}`, `${ex ? ex.exam_code : "Exam"} · ${tc(a.video_time_s)}`, a.severity, () => { S.sel = a.id; location.hash = `#/exam/${eid}/review`; });
+    if (a.severity === "high" || isFlag(a)) { beep(); if (isFlag(a)) setTimeout(beep, 300); }
+  });
+  on("alert_update", (eid, u) => { if (!S.exam || S.exam.id !== eid) return; const i = S.alerts.findIndex(x => x.id === u.id); if (i < 0) return; S.alerts[i] = { ...S.alerts[i], ...u }; if (S.tab === "review" && S.sel === u.id && u.has_clip) renderDetail(); if (S.tab === "live") renderTape(); });
+  on("state", (eid, st) => { if (!S.exam || S.exam.id !== eid) return; const was = S.state && S.state.phase; S.state = st; if (was && was !== st.phase) return renderExam(); renderStats(); if (S.tab === "live") { renderTape(); renderCheckin(); renderPeople(); if ($("liveTc")) $("liveTc").textContent = tc(st.t); } });
+  on("status", eid => { refreshLists().then(async () => { if (S.exam && S.exam.id === eid) { S.exam = await api(`/exams/${eid}`); renderExam(); } }); });
+}
+function toast(title, sub, sev, onClick) {
+  const t = document.createElement("div"); t.className = "toast";
+  t.innerHTML = `<span class="dot ${sev || "info"}"></span><b style="font-weight:500">${esc(title)}</b><small>${esc(sub || "")}</small>`;
+  t.onclick = () => { t.remove(); onClick && onClick(); };
+  $("toasts").appendChild(t); setTimeout(() => t.remove(), 8000);
+  while ($("toasts").children.length > 3) $("toasts").firstChild.remove();
+}
+let AC; function beep() { if (!S.sound) return; try { AC = AC || new AudioContext(); const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = 740; g.gain.setValueAtTime(.08, AC.currentTime); g.gain.exponentialRampToValueAtTime(.001, AC.currentTime + .25); o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + .25); } catch {} }
+
+/* print: switch the palette to ink on paper only while printing */
+const PAPER = { "--bg": "#fff", "--side": "#fff", "--card": "#fff", "--raised": "#f2f2f2", "--hover": "#fff", "--t1": "#111", "--t2": "#444", "--t3": "#555", "--line": "rgba(0,0,0,.12)", "--line-2": "rgba(0,0,0,.2)" };
+window.addEventListener("beforeprint", () => Object.entries(PAPER).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)));
+window.addEventListener("afterprint", () => Object.keys(PAPER).forEach(k => document.documentElement.style.removeProperty(k)));
+
+boot();
+</script>
+</body>
+</html>

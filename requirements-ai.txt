@@ -1,0 +1,14 @@
+# AI models. Install after requirements.txt. Python 3.10-3.13 (tested on 3.13). No C++ compiler needed.
+insightface>=2.0        # face detection, recognition (ArcFace) and head pose
+onnxruntime>=1.17       # CPU. NVIDIA GPU: use onnxruntime-gpu instead and set SC_INSIGHTFACE_CTX_ID=0
+# YOLOX (people/phone detector) is a plain ONNX file, downloaded automatically into ./models
+
+# Body pose (raised hands, experimental standing): MoveNet Thunder ONNX is downloaded into ./models
+# on first use and runs on onnxruntime, nothing extra to install. Alternative backend:
+# rtmlib>=0.0.13          # SC_POSE_BACKEND=rtmlib (RTMPose, downloads from OpenMMLab)
+
+# Second look (OWLv2, Google, Apache-2.0) at the desk of a student who is already bowed over or hiding the
+# hands: finds a phone lying flat that the YOLOX detector cannot see. Optional: off without these or the model.
+# Model files (~620 MB) go into ./models/owlv2 (from huggingface.co/google/owlv2-base-patch16-ensemble).
+torch>=2.6
+transformers>=4.45

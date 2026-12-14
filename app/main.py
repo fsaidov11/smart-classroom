@@ -1,0 +1,105 @@
+import logging
+from contextlib import asynccontextmanager
+from functools import partial
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+
+from app.agents.activity.service import ActivityAgent
+from app.agents.base import LoopRegistry
+from app.agents.exam.service import ExamAgent, purge_expired_evidence
+from app.api import activity, admin, attendance, exam, system, dahua
+from app.api.deps import current_role, require
+from app.attendance.runner import RunnerManager, recover_interrupted_sessions
+from app.config import get_settings
+from app.dahua import close_dss_client
+from app.db import init_db, new_session
+from app.vision.observe import build_observer
+from app.vision.sources import get_hub, open_frame_source
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("smart_classroom")
+STATIC = Path(__file__).parent / "static"
+
+
+def _recover_agents() -> None:
+    """Runs left 'running'/'monitoring' by a crash or restart have no thread any more."""
+    from sqlalchemy import select
+
+    from app.models import ActivityRun, ExamSession, ExamStatus, RunStatus, utcnow
+
+    db = new_session()
+    try:
+        for r in db.scalars(select(ActivityRun).where(ActivityRun.status == RunStatus.running)):
+            r.status, r.ended_at, r.last_error = RunStatus.finished, utcnow(), "interrupted by a server restart"
+        for e in db.scalars(select(ExamSession).where(ExamSession.status == ExamStatus.monitoring)):
+            e.status, e.last_error = ExamStatus.scheduled, "monitoring interrupted by a server restart; start it again"
+        purge_expired_evidence(db)
+        db.commit()
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    n = recover_interrupted_sessions()
+    if n:
+        log.warning("%d attendance session(s) were running during the last shutdown; moved to review", n)
+    _recover_agents()
+    if get_settings().api_key == "change-me":
+        log.warning("SC_API_KEY is still the default 'change-me'. Set real keys in .env")
+    registry = LoopRegistry()
+    app.state.runners = RunnerManager(source_factory=partial(open_frame_source, consumer="attendance"))
+    app.state.activity = ActivityAgent(registry, partial(open_frame_source, consumer="activity"),
+                                       partial(build_observer, include_body_pose=True, hand_scan=True))
+    app.state.exam = ExamAgent(registry, partial(open_frame_source, consumer="exam"),
+                              partial(build_observer, include_body_pose=True, hand_scan=True),  # hands: photo posture, hidden hands, mouse vs phone
+                              detail_observer_factory=partial(build_observer, include_body_pose=True, phone_detail=True, hand_scan=True))
+    app.state.registry = registry
+    try:
+        yield
+    finally:
+        app.state.runners.stop_all()
+        registry.stop_all()
+        get_hub().stop_all()
+        await run_in_threadpool(close_dss_client)
+
+
+app = FastAPI(title="Smart Classroom", version="0.3.0", lifespan=lifespan,
+              description="Attendance, classroom activity analysis and exam invigilation agents.")
+
+
+def admin_writes(request: Request, role: str = Depends(current_role)) -> None:
+    """Administration data: every role may read it, only administrators may change it."""
+    if request.method != "GET" and role != "admin":
+        raise HTTPException(403, f"the '{role}' role cannot change administration data")
+
+
+app.include_router(admin.router, prefix="/api", tags=["administration"], dependencies=[Depends(admin_writes)])
+app.include_router(attendance.router, prefix="/api", tags=["agent 1: attendance"], dependencies=[Depends(require("teacher"))])
+app.include_router(activity.router, prefix="/api", tags=["agent 2: classroom activity"], dependencies=[Depends(require("teacher"))])
+app.include_router(exam.router, prefix="/api", tags=["agent 3: exam invigilation"], dependencies=[Depends(require("supervisor"))])
+app.include_router(system.router, prefix="/api", tags=["system"])
+app.include_router(dahua.router, prefix="/api")
+
+
+@app.get("/api/health", tags=["system"])
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/proctor", include_in_schema=False)
+def web_app():
+    """The one web app: rooms, exams, lessons, students, criteria, settings.
+    no-store: a browser must never show an older copy (the v0.3 dashboard was cached at "/")."""
+    return FileResponse(STATIC / "proctor.html", headers={"Cache-Control": "no-store, max-age=0"})
+
+
+@app.get("/classic", include_in_schema=False)
+def classic():
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse("/")

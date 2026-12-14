@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Classroom</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --board: #1F3A33; --board-2: #2B4A42; --board-line: #3F6157; --board-ink: #EAF1EC; --board-muted: #BFD0C6;
+    --chalk: #E8C547; --paper: #FBFCFA; --ink: #22302B; --muted: #5E6E67; --line: #D8E0DB;
+    --present: #2F7D4F; --absent: #A8432F; --excused: #4A6A9B; --unseen: #9AA7A1; --card: #FFFFFF;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 "Atkinson Hyperlegible", system-ui, sans-serif; }
+  button, select, input, textarea { font: inherit; }
+  :focus-visible { outline: 3px solid var(--chalk); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  .board { background: var(--board); color: var(--board-ink); }
+  .nav { max-width: 1200px; margin: 0 auto; padding: 12px 24px 0; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: .01em; }
+  .tabs { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+  .tabs button { background: none; border: 0; color: var(--board-muted); padding: 10px 14px; border-bottom: 3px solid transparent; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--board-ink); border-bottom-color: var(--chalk); font-weight: 700; }
+  .who { font-size: 14px; color: var(--board-muted); }
+  .who button { background: none; border: 0; color: var(--board-ink); text-decoration: underline; cursor: pointer; padding: 0 0 0 8px; }
+  .context { max-width: 1200px; margin: 0 auto; padding: 16px 24px 22px; display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  .controls label { display: grid; gap: 4px; font-size: 14px; color: var(--board-muted); }
+  .controls select, .controls input { background: var(--board-2); color: var(--board-ink); border: 1px solid var(--board-line); border-radius: 6px; padding: 8px 10px; min-width: 110px; }
+  .tally { text-align: right; }
+  .tally .big { font-size: 56px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tally .of { color: var(--board-muted); }
+  .bar { max-width: 1152px; margin: 0 auto; display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--board-2); }
+  .bar-wrap { padding: 0 24px 20px; }
+  .bar span { transition: flex-grow .4s ease; }
+
+  .btn { border: 0; border-radius: 6px; padding: 9px 16px; font-weight: 700; cursor: pointer; }
+  .btn-start { background: var(--chalk); color: #2A2410; }
+  .btn-stop { background: #F2D6CF; color: #5B1F12; }
+  .btn-quiet { background: transparent; color: inherit; border: 1px solid currentColor; }
+  .btn-ink { background: var(--ink); color: white; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  main { max-width: 1200px; margin: 0 auto; padding: 24px; }
+  .cols { display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr) 360px; }
+  h2 { font-size: 20px; margin: 0 0 12px; }
+  h3 { font-size: 17px; margin: 24px 0 8px; }
+  .status-line { color: var(--muted); font-size: 15px; margin: 0 0 16px; }
+  .status-line strong { color: var(--ink); }
+  .error { color: var(--absent); }
+  .empty { color: var(--muted); }
+
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filters button { border: 1px solid var(--line); background: white; border-radius: 999px; padding: 4px 12px; cursor: pointer; color: var(--ink); }
+  .filters button[aria-pressed="true"] { background: var(--ink); color: white; border-color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 14px; color: var(--muted); font-weight: 400; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  td.num { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .name { font-weight: 700; }
+  .state { display: inline-flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .how { color: var(--muted); font-size: 14px; }
+  td select { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; background: white; }
+
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; background: var(--card); }
+  .review { border: 2px solid var(--chalk); display: grid; grid-template-columns: 96px 1fr; gap: 12px; }
+  .review img, .review .noimg { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; background: var(--line); }
+  .review p { margin: 0 0 8px; }
+  .why { color: var(--muted); font-size: 14px; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .acts .btn { padding: 7px 12px; white-space: nowrap; }
+  .yes { background: var(--present); color: white; }
+  .no { background: white; color: var(--absent); border: 1px solid var(--absent); }
+  .side-block { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .side-block label { display: flex; gap: 8px; align-items: start; margin-bottom: 12px; color: var(--muted); }
+
+  .live { position: relative; background: #0E1A17; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; display: grid; place-items: center; color: var(--board-muted); font-size: 14px; text-align: center; padding: 0; }
+  .live img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .live .msg { padding: 16px; }
+
+  .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .metric { border-top: 3px solid var(--ink); padding-top: 8px; }
+  .metric .v { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .metric .k { color: var(--muted); font-size: 14px; }
+  .metric.nm .v { color: var(--unseen); font-size: 20px; padding: 6px 0 5px; }
+  .chart { width: 100%; height: auto; display: block; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; color: var(--muted); margin: 6px 0 0; }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; }
+  .limits { color: var(--muted); font-size: 14px; padding-left: 18px; margin: 8px 0 0; }
+  .limits li { margin-bottom: 4px; }
+
+  .alert { display: grid; grid-template-columns: 140px 1fr; gap: 14px; }
+  .alert img, .alert .noimg { width: 140px; height: 105px; object-fit: cover; border-radius: 6px; background: var(--line); cursor: zoom-in; }
+  .alert.pending { border-left: 6px solid var(--chalk); }
+  .alert .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+  .alert .t { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+  .alert textarea { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 6px 0; min-height: 38px; resize: vertical; }
+  .pill { font-size: 13px; padding: 1px 8px; border-radius: 999px; background: var(--line); color: var(--ink); }
+  .pill.pending { background: #F6E7A8; }
+  .pill.false_positive, .pill.dismissed { background: #E5EAE7; color: var(--muted); }
+  .pill.event_confirmed { background: #D7E9DD; }
+  .pill.escalated { background: #F2D6CF; }
+  .exam-list button { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: white; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; cursor: pointer; }
+  .exam-list button[aria-current="true"] { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--ink); }
+  .note { font-size: 14px; color: var(--muted); background: #F1F4F2; border-radius: 8px; padding: 10px 12px; }
+
+  dialog { border: 0; border-radius: 10px; padding: 24px; max-width: 520px; width: calc(100% - 32px); }
+  dialog::backdrop { background: rgba(31, 58, 51, .6); }
+  dialog label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+  dialog input[type=text], dialog input[type=number], dialog input[type=password], dialog select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); }
+  dialog .check { display: flex; gap: 8px; align-items: start; color: var(--ink); font-size: 15px; }
+  dialog .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  dialog fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 2px; margin: 0 0 12px; }
+  dialog legend { font-size: 14px; color: var(--muted); padding: 0 4px; }
+  #zoom img { width: 100%; border-radius: 6px; }
+  #zoom { max-width: 960px; }
+
+  .admin-grid { display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr) 380px; }
+  .form-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+  .form-row label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+  .form-row input, .form-row select, td input, td select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: white; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .thumbs figure { margin: 0; width: 104px; font-size: 12px; color: var(--muted); }
+  .thumbs img, .thumbs .noimg { width: 104px; height: 104px; object-fit: cover; border-radius: 6px; background: var(--line); display: block; }
+  .imp img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--line); }
+  .imp td { vertical-align: top; font-size: 14px; }
+  .warn { color: #8A5A00; font-size: 13px; }
+  .tag { font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--line); white-space: nowrap; }
+  .tag.ok { background: #D7E9DD; } .tag.bad { background: #F2D6CF; } .tag.flag { background: #F6E7A8; }
+  .ev-table td, .ev-table th { font-size: 14px; padding: 6px 8px; }
+  video.annot { width: 100%; border-radius: 10px; background: #0E1A17; }
+  dialog .seg { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; color: var(--ink); font-size: 15px; }
+  dialog input[type=datetime-local], dialog input[type=file] { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+
+  @media (max-width: 900px) {
+    .admin-grid { grid-template-columns: 1fr; }
+    .context, .cols { grid-template-columns: 1fr; }
+    .tally { text-align: left; }
+    .hide-sm { display: none; }
+    [data-view="attendance"] aside { order: -1; }  /* decisions first on a phone */
+    .nav { flex-direction: column; align-items: stretch; gap: 4px; padding-top: 10px; }
+    .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -8px; }
+    .tabs button { white-space: nowrap; }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .alert { grid-template-columns: 1fr; }
+    .alert img, .alert .noimg { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bar span { transition: none; } }
+</style>
+</head>
+<body>
+<header class="board">
+  <div class="nav">
+    <div class="brand">Smart Classroom</div>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="attendance" aria-selected="true">Attendance</button>
+      <button role="tab" data-tab="activity" aria-selected="false">Classroom activity</button>
+      <button role="tab" data-tab="exam" aria-selected="false">Exam monitoring</button>
+      <button role="tab" data-tab="admin" aria-selected="false">Administration</button>
+    </div>
+    <div class="who"><span id="roleName"></span><button type="button" id="changeKey">Change key</button></div>
+  </div>
+
+  <!-- context bar for the teacher tabs -->
+  <div class="context" id="teacherContext">
+    <div class="controls">
+      <label>Course <select id="course"></select></label>
+      <label>Class session <select id="session"></select></label>
+      <button class="btn btn-quiet" id="newSession" type="button">New session</button>
+      <span id="attControls" class="controls">
+        <label>Window (min) <input id="window" type="number" min="1" max="60" value="10" style="min-width:0;width:90px"></label>
+        <button class="btn btn-start" id="start" type="button">Take attendance</button>
+        <button class="btn btn-stop" id="stop" type="button" hidden>Stop</button>
+      </span>
+      <span id="actControls" class="controls" hidden>
+        <label>Lesson length (min) <input id="actMinutes" type="number" min="1" max="180" value="90" style="min-width:0;width:100px"></label>
+        <label>Summary every <select id="actWindow"><option value="60">1 min</option><option value="300" selected>5 min</option><option value="600">10 min</option></select></label>
+        <label style="flex-direction:row;display:flex;gap:6px;align-items:center"><input type="checkbox" id="actVideo"> Save annotated video</label>
+        <button class="btn btn-start" id="actStart" type="button">Start analysis</button>
+        <button class="btn btn-stop" id="actStop" type="button" hidden>Stop</button>
+      </span>
+    </div>
+    <div class="tally" aria-live="polite" id="attTally">
+      <div class="big" id="presentCount">–</div>
+      <div class="of" id="ofText">Choose a session</div>
+    </div>
+  </div>
+  <div class="bar-wrap" id="barWrap"><div class="bar" id="bar" aria-hidden="true"></div></div>
+
+  <!-- context bar for the exam tab -->
+  <div class="context" id="examContext" hidden>
+    <div class="controls">
+      <button class="btn btn-quiet" id="newExam" type="button">New exam session</button>
+      <label style="display:flex;gap:6px;align-items:center;color:var(--board-muted);font-size:14px"><input type="checkbox" id="examVideo"> Save annotated video</label>
+      <button class="btn btn-start" id="examStart" type="button" disabled>Start monitoring</button>
+      <button class="btn btn-stop" id="examStop" type="button" hidden>Stop</button>
+    </div>
+    <div class="tally" aria-live="polite">
+      <div class="big" id="pendingCount">–</div>
+      <div class="of">alerts to review</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ======================= ATTENDANCE ======================= -->
+  <section data-view="attendance" class="cols">
+    <div>
+      <h2>Class roster</h2>
+      <p class="status-line" id="statusLine"></p>
+      <div class="filters" id="filters" role="group" aria-label="Show students"></div>
+      <table>
+        <thead><tr><th>Student / ID</th><th>Status / verification</th><th class="hide-sm">First recognized at</th><th class="hide-sm">Similarity</th><th>Change</th></tr></thead>
+        <tbody id="roster"><tr><td colspan="5" class="empty">Pick a course and session above.</td></tr></tbody>
+      </table>
+      <p class="acts" style="margin-top:16px">
+        <button class="btn btn-quiet" id="csv" type="button" disabled>Download CSV</button>
+        <button class="btn btn-quiet" id="pdf" type="button" disabled>Download PDF</button>
+        <button class="btn btn-quiet" id="photoBtn" type="button" disabled>Add a classroom photo</button>
+        <input type="file" id="photoInput" accept="image/*" hidden>
+      </p>
+      <p class="status-line" id="photoMsg"></p>
+    </div>
+    <aside>
+      <h2>Needs your check</h2>
+      <div id="reviews"><p class="empty">Uncertain matches appear here. You decide whether it is the student.</p></div>
+      <div class="side-block" id="finalizeBox" hidden>
+        <label><input type="checkbox" id="markAbsent" checked> Mark students who were not recognized as absent</label>
+        <button class="btn btn-ink" id="finalize" type="button">Finalize attendance</button>
+        <p class="status-line" id="finalizeMsg"></p>
+      </div>
+      <div class="side-block">
+        <h2>Camera</h2>
+        <div class="live" id="liveAtt"><div class="msg">The camera view appears while attendance is running.</div></div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- ======================= ACTIVITY ======================= -->
+  <section data-view="activity" class="cols" hidden>
+    <div>
+      <h2>Classroom activity</h2>
+      <p class="status-line" id="actStatus">Pick a course and session, then start the analysis when the lesson begins.</p>
+      <div class="metrics" id="actMetrics"></div>
+      <div id="actChart"></div>
+      <details style="margin-top:20px"><summary class="how">Experimental estimates (not validated; on a high corner camera seated students were often marked as standing, and broken tracks inflate movement)</summary>
+        <div class="metrics" id="actMetrics2" style="margin-top:12px"></div></details>
+      <h3>Observed episodes</h3>
+      <div id="actEpisodes"><p class="empty">Phone, raised-hand and standing episodes (with start, end and duration) appear after a run.</p></div>
+      <h3>Annotated video</h3>
+      <div id="actVideoBox"><p class="empty">Tick "Save annotated video" before starting to get a video with boxes, track numbers and labels.</p></div>
+      <h3>How to read this</h3>
+      <ul class="limits" id="actLimits"></ul>
+      <h3>What each number is</h3>
+      <table class="ev-table"><tbody id="actStatusTable"></tbody></table>
+    </div>
+    <aside>
+      <h2>Camera</h2>
+      <div class="live" id="liveAct"><div class="msg">The camera view appears while the analysis is running. Boxes show anonymous numbers, not names.</div></div>
+      <div class="side-block note">The analysis describes what the camera can see across the whole class. It does not identify students and does not score anyone.</div>
+    </aside>
+  </section>
+
+  <!-- ======================= EXAM ======================= -->
+  <section data-view="exam" class="cols" hidden>
+    <div>
+      <h2 id="examTitle">Exam monitoring</h2>
+      <p class="status-line" id="examStatus">Create or choose an exam session.</p>
+      <div class="filters" id="alertFilters" role="group" aria-label="Show alerts"></div>
+      <div id="alerts"></div>
+      <p class="acts"><button class="btn btn-quiet" id="examCsv" type="button" disabled>Download alert report</button>
+        <button class="btn btn-quiet" id="examVid" type="button" hidden>Show annotated video</button></p>
+      <div id="examVideoBox"></div>
+      <p class="note">Alerts are things the camera saw that may need your attention. Confirming an alert records that the event happened. It is not a finding that a rule was broken.</p>
+    </div>
+    <aside>
+      <h2>Exam sessions</h2>
+      <div class="exam-list" id="examList"><p class="empty">No exam sessions yet.</p></div>
+      <div class="side-block">
+        <label style="display:grid;gap:4px">Your name (recorded with each decision)<input id="reviewerName" type="text" style="padding:8px 10px;border:1px solid var(--line);border-radius:6px"></label>
+      </div>
+      <div class="side-block">
+        <h2>Exam preview</h2>
+        <div class="live" id="liveExam"><div class="msg">The exam preview appears while monitoring is running.</div></div>
+      </div>
+    </aside>
+  </section>
+  <!-- ======================= ADMINISTRATION ======================= -->
+  <section data-view="admin" hidden>
+    <div class="filters" id="adminNav" role="group" aria-label="Administration area">
+      <button type="button" data-a="students" aria-pressed="true">Students</button>
+      <button type="button" data-a="import" aria-pressed="false">Import photos</button>
+      <button type="button" data-a="courses" aria-pressed="false">Courses</button>
+      <button type="button" data-a="rooms" aria-pressed="false">Classrooms &amp; cameras</button>
+    </div>
+    <p class="status-line" id="adminMsg"></p>
+
+    <div data-admin="students" class="admin-grid">
+      <div>
+        <div class="form-row">
+          <label>Search<input id="stSearch" type="search" placeholder="name or ID"></label>
+          <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="stInactive"> show deactivated</label>
+        </div>
+        <form class="form-row" id="stNew">
+          <label>Student ID<input name="student_number" required></label>
+          <label>Full name<input name="full_name" required></label>
+          <button class="btn btn-ink">Add student</button>
+        </form>
+        <table><thead><tr><th>Name</th><th>Student ID</th><th>Status</th><th>Source</th><th></th></tr></thead><tbody id="stTable"></tbody></table>
+      </div>
+      <aside id="stDetail"><p class="empty">Choose a student to see their reference photos, quality checks and courses.</p></aside>
+    </div>
+
+    <div data-admin="import" hidden>
+      <p class="note">Choose all photos from the portal folder. Nothing is saved until you confirm. File names only <em>propose</em> a student; check each photo, then decide: new student, add to an existing student, or skip.</p>
+      <div class="form-row">
+        <label>Photos<input type="file" id="impFiles" accept="image/*" multiple></label>
+        <button class="btn btn-ink" id="impUpload" type="button">Check photos</button>
+      </div>
+      <div id="impBox"></div>
+    </div>
+
+    <div data-admin="courses" class="admin-grid" hidden>
+      <div>
+        <form class="form-row" id="coNew">
+          <label>Code<input name="code" required placeholder="CS301"></label>
+          <label>Name<input name="name" required></label>
+          <label>Teacher<input name="teacher_name"></label>
+          <label>Term<input name="term" placeholder="Fall 2026"></label>
+          <button class="btn btn-ink">Add course</button>
+        </form>
+        <table><thead><tr><th>Code</th><th>Name</th><th>Teacher</th><th>Term</th><th>Room</th><th></th></tr></thead><tbody id="coTable"></tbody></table>
+      </div>
+      <aside id="coDetail"><p class="empty">Choose a course to manage its students.</p></aside>
+    </div>
+
+    <div data-admin="rooms" class="admin-grid" hidden>
+      <div>
+        <h3>Classrooms</h3>
+        <form class="form-row" id="rmNew">
+          <label>Name<input name="name" required placeholder="B-204"></label>
+          <label>Code<input name="code"></label>
+          <label>Building<input name="building"></label>
+          <button class="btn btn-ink">Add classroom</button>
+        </form>
+        <table><thead><tr><th>Name</th><th>Code</th><th>Building</th><th>Camera</th><th>Active</th><th>Live view</th></tr></thead><tbody id="rmTable"></tbody></table>
+        <section id="roomPreview" hidden>
+          <div class="form-row"><h3 id="previewRoomName"></h3><button class="btn btn-quiet" type="button" id="previewStop">Stop preview</button></div>
+          <p class="status-line" id="previewStatus" role="status"></p>
+          <div class="live"><img id="previewImage" alt="Live classroom camera" hidden></div>
+        </section>
+      </div>
+      <aside>
+        <h3>Cameras</h3>
+        <form id="camNew">
+          <div class="form-row"><label>Name<input name="name" required></label></div>
+          <div class="form-row"><label>Source type<select id="camType"><option value="manual">URL, webcam or file</option><option value="dss">Dahua DSS</option></select></label></div>
+          <div class="form-row" id="camManual"><label style="flex:1">Source<input id="camSource" name="source" required placeholder="rtsp://user:pass@192.168.1.64:554/Streaming/Channels/101" style="width:100%"></label></div>
+          <div class="form-row" id="camDss" hidden>
+            <label style="flex:1">DSS channel<select id="dssChannel" required disabled style="width:100%"></select></label>
+            <button class="btn btn-quiet" type="button" id="dssReload">Reload channels</button>
+            <button class="btn btn-quiet" type="button" id="dssTest" disabled>Test channel</button>
+          </div>
+          <button class="btn btn-ink" id="camAdd">Add camera</button>
+        </form>
+        <table style="margin-top:12px"><thead><tr><th>Name</th><th>Source</th><th></th></tr></thead><tbody id="camTable"></tbody></table>
+        <p class="status-line" id="camMsg" role="status"></p>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<dialog id="sessionDialog">
+  <form id="sessionForm" method="dialog">
+    <h2>New class session</h2>
+    <label>Title<input type="text" name="title"></label>
+    <div class="row">
+      <label>Classroom<select name="classroom_id" id="sessRoom" required></select></label>
+      <label>Date and time<input type="datetime-local" name="scheduled_start"></label>
+    </div>
+    <fieldset>
+      <legend>Video source</legend>
+      <div class="seg">
+        <label class="check"><input type="radio" name="src" value="camera" checked> Classroom camera (live)</label>
+        <label class="check"><input type="radio" name="src" value="upload"> Upload a recording</label>
+        <label class="check"><input type="radio" name="src" value="path"> File on the server</label>
+      </div>
+      <label data-src="upload" hidden>Recording (mp4, mov, avi, mkv, .dav)<input type="file" name="video" accept="video/*,.dav"></label>
+      <label data-src="path" hidden>Path on the server<input type="text" name="video_path" placeholder="D:\recordings\lecture1.mp4"></label>
+      <label data-src="upload path" hidden>Clock time of the first frame (optional, read it from the recorder overlay)<input type="datetime-local" step="1" name="recording_started_at"></label>
+    </fieldset>
+    <p class="status-line" id="sessFormMsg"></p>
+    <div class="acts"><button class="btn btn-start" value="create">Create session</button>
+      <button class="btn btn-quiet" value="cancel" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="keyDialog">
+  <form method="dialog">
+    <h2>Connect to the server</h2>
+    <p class="status-line">Enter your access key. Your administrator sets one key for teachers and one for exam supervisors.</p>
+    <label>Access key<input id="keyInput" type="password" autocomplete="off" required></label>
+    <button class="btn btn-start" value="ok">Connect</button>
+  </form>
+</dialog>
+
+<dialog id="examDialog">
+  <form id="examForm" method="dialog">
+    <h2>New exam session</h2>
+    <div class="row">
+      <label>Exam code<input type="text" name="exam_code" required placeholder="CS301-FINAL"></label>
+      <label>Exam room<select name="classroom_id" id="examRoom" required></select></label>
+    </div>
+    <div class="row">
+      <label>Supervisor<input type="text" name="supervisor_name" required></label>
+      <label>Duration (min)<input type="number" name="duration_minutes" value="120" min="1" max="480"></label>
+    </div>
+    <fieldset>
+      <legend>Look for</legend>
+      <label class="check"><input type="checkbox" name="phone_enabled" checked> A phone visible for several seconds</label>
+      <label class="check" hidden><input type="checkbox" name="phone_detail" disabled> Extra detail for small phones (slower)</label>
+      <label class="check"><input type="checkbox" name="extra_person_enabled" checked> More people than expected
+        <input type="number" name="expected_people" min="0" placeholder="how many" style="width:110px;margin-left:8px"></label>
+      <label class="check"><input type="checkbox" name="head_turns_enabled"> Repeated head turns (off by default: usually innocent)</label>
+      <label class="check"><input type="checkbox" name="interaction_enabled"> Neighbours close and facing each other (off by default)</label>
+    </fieldset>
+    <div class="row">
+      <label>Recorded video on the server (optional)<input type="text" name="video_path" placeholder="leave empty for the live camera"></label>
+      <label>Clock time of its first frame<input type="datetime-local" step="1" name="recording_started_at"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="keep_evidence" checked> Keep a snapshot with each alert (deleted after the retention period)</label>
+    <p class="status-line" id="examFormMsg"></p>
+    <div class="acts"><button class="btn btn-start" value="create" id="examCreate">Create exam session</button>
+      <button class="btn btn-quiet" value="cancel" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="zoom"><img alt="Alert evidence"><form method="dialog"><p class="acts"><button class="btn btn-quiet">Close</button></p></form></dialog>
+
+<script>
+const STATES = {
+  present: { label: "Present", color: "var(--present)" }, needs_review: { label: "Needs check", color: "var(--chalk)" },
+  not_recognized: { label: "Not recognized", color: "var(--unseen)" }, excused: { label: "Excused", color: "var(--excused)" },
+  absent: { label: "Absent", color: "var(--absent)" },
+};
+const METHOD = { auto: "camera", review: "confirmed by you", manual: "set by you", finalize: "at finalize" };
+const DECISIONS = [["event_confirmed", "Event happened"], ["false_positive", "Camera was wrong"], ["dismissed", "Not relevant"], ["escalated", "Escalate"]];
+const STATUS_LABEL = { pending: "To review", event_confirmed: "Event happened", false_positive: "Camera was wrong", dismissed: "Not relevant", escalated: "Escalated" };
+const TABS_BY_ROLE = { admin: ["attendance", "activity", "exam", "admin"], teacher: ["attendance", "activity"], supervisor: ["exam"] };
+const iso = (v) => v ? new Date(v).toISOString() : null;  // datetime-local (browser time) -> UTC
+const when = (t) => t ? new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(t) ? t : t + "Z").toLocaleString() : "";  // server sends UTC
+async function download(path, name) { const blob = await api(path); const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+async function showVideo(path, box) { $(box).innerHTML = `<p class="empty">Loading video…</p>`; try { const b = await api(path); $(box).innerHTML = `<video class="annot" controls src="${URL.createObjectURL(b)}"></video>`; } catch (e) { showErr(box, e); } }
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pct = (x) => x == null ? "–" : Math.round(x * 100) + "%";
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+let key = null, role = null, tab = "attendance", current = null, filter = "all", poll = null;
+let act = null, exams = [], examId = null, alertFilter = "pending", examPoll = null, liveTimer = null;
+let liveRequest = null;
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+try { key = sessionStorage.getItem("sc_key"); } catch {}
+
+async function apiRequest(path, opts = {}) {
+  const headers = { "X-API-Key": key || "", ...(opts.json !== undefined ? { "Content-Type": "application/json" } : {}) };
+  const res = await fetch("/api" + path, { ...opts, headers, body: opts.json !== undefined ? JSON.stringify(opts.json) : opts.body });
+  if (res.status === 401) { askKey(); throw new Error("Not connected: enter your access key."); }
+  if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail; } catch {} throw new Error(typeof d === "string" ? d : JSON.stringify(d)); }
+  return res;
+}
+async function api(path, opts = {}) {
+  const res = await apiRequest(path, opts);
+  const type = res.headers.get("content-type") || "";
+  return type.includes("json") ? res.json() : res.blob();
+}
+function showErr(el, e) { $(el).innerHTML = `<span class="error">${esc(e.message || e)}</span>`; }
+function askKey() { stopClassroomPreview(); if (!$("keyDialog").open) $("keyDialog").showModal(); }
+$("keyDialog").addEventListener("close", () => { key = $("keyInput").value.trim(); try { sessionStorage.setItem("sc_key", key); } catch {} boot(); });
+$("changeKey").addEventListener("click", askKey);
+
+async function boot() {
+  try { role = (await api("/me")).role; } catch (e) { return; }
+  $("roleName").textContent = { admin: "Administrator", teacher: "Teacher", supervisor: "Exam supervisor" }[role];
+  const allowed = TABS_BY_ROLE[role];
+  document.querySelectorAll(".tabs button").forEach(b => b.hidden = !allowed.includes(b.dataset.tab));
+  const saved = store.get("sc_tab");
+  selectTab(allowed.includes(saved) ? saved : allowed[0]);
+  $("reviewerName").value = store.get("sc_reviewer") || "";
+  if (allowed.includes("attendance")) loadCourses();
+  if (allowed.includes("exam")) loadExams();
+}
+
+// ------------------------------------------------------------- tabs
+document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) selectTab(b.dataset.tab); });
+function selectTab(t) {
+  if (t !== "admin") stopClassroomPreview();
+  if (tab === "exam" && t !== "exam") examPreviewMessage("The exam preview appears while monitoring is running.");
+  tab = t; store.set("sc_tab", t);
+  document.querySelectorAll(".tabs button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); if (b.dataset.tab === t) b.scrollIntoView({ block: "nearest", inline: "nearest" }); });
+  document.querySelectorAll("[data-view]").forEach(v => v.hidden = v.dataset.view !== t);
+  const teacher = t === "attendance" || t === "activity";
+  $("teacherContext").hidden = !teacher; $("barWrap").hidden = t !== "attendance"; $("examContext").hidden = t !== "exam";
+  $("attControls").hidden = t !== "attendance"; $("actControls").hidden = t !== "activity"; $("attTally").hidden = t !== "attendance";
+  startLive();
+  if (t === "activity") refreshActivity();
+  if (t === "attendance") refresh();
+  if (t === "exam") refreshExam();
+  if (t === "admin") loadAdmin();
+}
+
+// ------------------------------------------------------------- live camera
+function liveTarget() {
+  if (tab === "attendance" && current) return { el: "liveAtt", cam: current._camera, agent: "attendance", on: current.status === "running" };
+  if (tab === "activity" && act) return { el: "liveAct", cam: act._camera, agent: "activity", on: act.running };
+  if (tab === "exam") { const ex = exams.find(x => x.id === examId); if (ex) return { el: "liveExam", path: ex.snapshot_url, cam: ex._camera, agent: "exam", on: ex.running }; }
+  return null;
+}
+function examPreviewMessage(message) {
+  const box = $("liveExam");
+  const img = box.querySelector("img");
+  if (img?.src) URL.revokeObjectURL(img.src);
+  const status = Object.assign(document.createElement("div"), { className: "msg", textContent: message });
+  box.replaceChildren(status);
+}
+function startLive() {
+  clearTimeout(liveTimer);
+  liveRequest?.abort();
+  const t = liveTarget();
+  if (!t || !t.on || (!t.path && !t.cam)) return;
+  const request = liveRequest = new AbortController();
+  api(t.path || `/cameras/${t.cam}/snapshot.jpg?agent=${t.agent}`, { signal: request.signal }).then(blob => {
+    if (request.signal.aborted) return;
+    const box = $(t.el); let img = box.querySelector("img");
+    if (!img) { box.innerHTML = ""; img = document.createElement("img"); img.alt = t.agent === "exam" ? "Exam preview" : "Live camera view"; box.appendChild(img); }
+    const old = img.src; img.src = URL.createObjectURL(blob); if (old) URL.revokeObjectURL(old);
+  }).catch(err => {
+    if (!request.signal.aborted && t.agent === "exam") examPreviewMessage(err.message);
+  }).finally(() => {
+    if (!request.signal.aborted) liveTimer = setTimeout(startLive, 2000);
+  });
+}
+let rooms = [];
+async function cameraOfRoom(roomId) {
+  if (!rooms.length) rooms = await api("/classrooms");
+  return (rooms.find(r => r.id === roomId) || {}).camera_id;
+}
+
+// ------------------------------------------------------------- courses & sessions
+async function loadCourses() {
+  try {
+    const courses = await api("/courses");
+    $("course").innerHTML = courses.length ? courses.map(c => `<option value="${c.id}">${esc(c.code)} ${esc(c.name)}</option>`).join("") : `<option value="">No courses yet</option>`;
+    const saved = store.get("sc_course"); if (saved && courses.some(c => String(c.id) === saved)) $("course").value = saved;
+    await loadSessions(store.get("sc_session"));
+  } catch (e) { showErr("statusLine", e); }
+}
+async function loadSessions(selectId) {
+  const cid = $("course").value; if (!cid) return;
+  store.set("sc_course", cid);
+  const sessions = await api(`/sessions?course_id=${cid}`);
+  $("session").innerHTML = sessions.length ? sessions.map(s => `<option value="${s.id}">#${s.id} ${esc(s.title || "Session")} (${s.status})</option>`).join("") : `<option value="">No sessions</option>`;
+  if (selectId && sessions.some(s => String(s.id) === String(selectId))) $("session").value = selectId;
+  onSessionChange();
+}
+function onSessionChange() { store.set("sc_session", $("session").value); refresh(); refreshActivity(); }
+$("course").addEventListener("change", () => loadSessions());
+$("session").addEventListener("change", onSessionChange);
+$("newSession").addEventListener("click", async () => {
+  if (!$("course").value) return;
+  try {
+    rooms = await api("/classrooms");
+    if (!rooms.length) throw new Error("Ask your administrator to add a classroom first.");
+    $("sessRoom").innerHTML = rooms.filter(r => r.active !== false).map(r => `<option value="${r.id}">${esc(r.name)}${r.camera_id ? "" : " (no camera)"}</option>`).join("");
+    const f = $("sessionForm"); f.reset(); f.title.value = new Date().toLocaleDateString() + " lecture"; srcFields(); $("sessFormMsg").textContent = "";
+    $("sessionDialog").showModal();
+  } catch (e) { showErr(tab === "activity" ? "actStatus" : "statusLine", e); }
+});
+function srcFields() { const v = $("sessionForm").src.value; document.querySelectorAll("#sessionForm [data-src]").forEach(l => l.hidden = !l.dataset.src.split(" ").includes(v)); }
+$("sessionForm").addEventListener("change", (e) => { if (e.target.name === "src") srcFields(); });
+$("sessionForm").addEventListener("submit", async (e) => {
+  if (e.submitter?.value !== "create") return;
+  e.preventDefault();
+  const f = e.target, src = f.src.value;
+  const body = { course_id: +$("course").value, classroom_id: +f.classroom_id.value, title: f.title.value || null, scheduled_start: iso(f.scheduled_start.value) };
+  if (src !== "camera") body.recording_started_at = iso(f.recording_started_at.value);
+  if (src === "path") body.video_path = f.video_path.value.trim();
+  try {
+    if (src === "upload" && !f.video.files[0]) throw new Error("Choose the recording file.");
+    const s = await api("/sessions", { method: "POST", json: body });
+    if (src === "upload") {
+      $("sessFormMsg").textContent = "Uploading the recording…";
+      const fd = new FormData(); fd.append("video", f.video.files[0]);
+      await api(`/sessions/${s.id}/video`, { method: "POST", body: fd });
+    }
+    $("sessionDialog").close(); await loadSessions(s.id);
+  } catch (err) { showErr("sessFormMsg", err); }
+});
+
+// ------------------------------------------------------------- attendance
+$("start").addEventListener("click", async () => {
+  try { await api(`/sessions/${$("session").value}/attendance/start`, { method: "POST", json: { window_minutes: +$("window").value } }); refresh(); }
+  catch (e) { showErr("statusLine", "Could not start: " + e.message); }
+});
+$("stop").addEventListener("click", async () => { try { await api(`/sessions/${$("session").value}/attendance/stop`, { method: "POST" }); } catch (e) { showErr("statusLine", e); } refresh(); });
+$("filters").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; filter = b.dataset.f; render(); });
+$("csv").addEventListener("click", () => download(`/sessions/${current.session_id}/attendance.csv`, `attendance_${current.course.code}_session${current.session_id}.csv`).catch(e => showErr("statusLine", e)));
+$("pdf").addEventListener("click", () => download(`/sessions/${current.session_id}/attendance.pdf`, `attendance_${current.course.code}_session${current.session_id}.pdf`).catch(e => showErr("statusLine", e)));
+$("photoBtn").addEventListener("click", () => $("photoInput").click());
+$("photoInput").addEventListener("change", async () => {
+  const f = $("photoInput").files[0]; if (!f) return;
+  $("photoMsg").textContent = "Checking the photo…";
+  const fd = new FormData(); fd.append("image", f);
+  try {
+    const r = await api(`/sessions/${current.session_id}/attendance/photo`, { method: "POST", body: fd });
+    $("photoMsg").textContent = `${r.faces} faces found: ${r.newly_present} newly marked present, ${r.sent_to_review} to check, ${r.unknown} not in this course` + (r.too_small_or_blurry ? `, ${r.too_small_or_blurry} too small or blurry.` : ".");
+  } catch (e) { showErr("photoMsg", e); }
+  $("photoInput").value = ""; refresh();
+});
+$("finalize").addEventListener("click", async () => {
+  try { await api(`/sessions/${current.session_id}/finalize`, { method: "POST", json: { mark_unrecognized_absent: $("markAbsent").checked } });
+        $("finalizeMsg").textContent = "Attendance finalized."; loadSessions(current.session_id); }
+  catch (e) { showErr("finalizeMsg", e); }
+});
+
+async function refresh() {
+  clearTimeout(poll);
+  const sid = $("session").value;
+  if (!sid) { current = null; render(); return; }
+  try {
+    current = await api(`/sessions/${sid}/attendance`);
+    const sess = (await api(`/sessions?course_id=${$("course").value}`)).find(s => String(s.id) === sid);
+    current._camera = sess ? await cameraOfRoom(sess.classroom_id) : null;
+    render(); await renderReviews();
+  } catch (e) { showErr("statusLine", e); }
+  if (current && current.status === "running") { poll = setTimeout(refresh, 3000); if (tab === "attendance" && !liveTimer) startLive(); }
+  if (tab === "attendance") startLive();
+}
+function render() {
+  const s = current;
+  $("csv").disabled = $("pdf").disabled = !s; $("photoBtn").disabled = !s || s.status === "finalized" || s.status === "running";
+  if (!s) { $("presentCount").textContent = "–"; $("ofText").textContent = "Choose a session"; $("bar").innerHTML = ""; return; }
+  const running = s.status === "running";
+  $("start").hidden = running; $("stop").hidden = !running;
+  $("start").disabled = s.status === "finalized";
+  $("start").textContent = s.status === "reviewing" ? "Scan again" : "Take attendance";
+  $("presentCount").textContent = s.counts.present; $("ofText").textContent = `of ${s.total_enrolled} present`;
+  $("bar").innerHTML = Object.keys(STATES).map(k => `<span style="flex-grow:${s.counts[k]};background:${STATES[k].color}"></span>`).join("");
+  const p = s.pipeline;
+  const phase = { scheduled: "Not started.", running: "<strong>Scanning the room…</strong> the list updates every few seconds.",
+    reviewing: "<strong>Scan finished.</strong> Check uncertain matches, correct anything wrong, then finalize.", finalized: "<strong>Finalized.</strong> This list is locked." }[s.status];
+  $("statusLine").innerHTML = `${phase} Source: ${esc(s.source || "")}. ${p.frames_processed} frames, ${p.faces_seen} faces seen` + (p.faces_rejected_quality ? `, ${p.faces_rejected_quality} too small or blurry` : "") + "." + (p.last_error ? ` <span class="error">Camera: ${esc(p.last_error)}</span>` : "");
+  $("filters").innerHTML = [["all", `All ${s.total_enrolled}`], ...Object.keys(STATES).filter(k => s.counts[k]).map(k => [k, `${STATES[k].label} ${s.counts[k]}`])]
+    .map(([f, t]) => `<button type="button" data-f="${f}" aria-pressed="${filter === f}">${t}</button>`).join("");
+  const rows = s.students.filter(r => filter === "all" || r.state === filter); const locked = s.status === "finalized";
+  $("roster").innerHTML = rows.length ? rows.map(r => `<tr>
+      <td><span class="name">${esc(r.full_name)}</span>${r.enrolled_faces ? "" : ` <span class="how">(no face photo)</span>`}<div class="how">${esc(r.student_number)}</div></td>
+      <td><span class="state"><span class="dot" style="background:${STATES[r.state].color}"></span>${esc(r.status_label || STATES[r.state].label)}</span>${r.verification ? `<div class="how">${esc(r.verification)}</div>` : ""}</td>
+      <td class="num hide-sm">${esc(when(r.recognized_at))}${r.video_time_s != null ? `<div class="how">video ${mmss(r.video_time_s)}</div>` : ""}</td>
+      <td class="num hide-sm">${r.similarity != null ? r.similarity.toFixed(2) : ""}</td>
+      <td><select data-sid="${r.student_id}" aria-label="Change attendance for ${esc(r.full_name)}" ${locked ? "disabled" : ""}>
+        <option value="">–</option><option value="present">Present</option><option value="absent">Absent</option><option value="excused">Excused</option></select></td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No students in this group.</td></tr>`;
+  $("finalizeBox").hidden = s.status !== "reviewing";
+  if (!running) $("liveAtt").innerHTML = `<div class="msg">The camera view appears while attendance is running.</div>`;
+}
+$("roster").addEventListener("change", async (e) => {
+  const sel = e.target.closest("select"); if (!sel || !sel.value) return;
+  try { await api(`/sessions/${current.session_id}/attendance/${sel.dataset.sid}`, { method: "PUT", json: { status: sel.value } }); } catch (err) { showErr("statusLine", err); }
+  refresh();
+});
+async function renderReviews() {
+  const list = await api(`/sessions/${current.session_id}/reviews`); const box = $("reviews");
+  if (!list.length) { box.innerHTML = `<p class="empty">Nothing to check.</p>`; return; }
+  box.innerHTML = list.map(r => `<div class="card review" data-id="${r.id}">
+      ${r.has_crop ? `<img alt="Face seen by the camera" data-crop="${r.id}">` : `<div class="noimg"></div>`}
+      <div><p>Is this <strong>${esc(r.candidate_name)}</strong>?</p>
+        <p class="why">${{ low_score: "Weak match", small_margin: "Looks similar to another student", duplicate_in_frame: "Seen twice in one frame" }[r.reason] || r.reason}, score ${r.similarity.toFixed(2)}${r.observations ? `, ${r.observations} frames` : ""}${r.video_time_s != null ? `, at ${mmss(r.video_time_s)}` : ""}</p>
+        <label class="why" style="display:flex;gap:6px;margin-bottom:8px"><input type="checkbox" data-ref="${r.id}"> also keep this face as a reference (helps next time)</label>
+        <div class="acts"><button class="btn yes" data-yes="${r.id}" type="button">Yes, present</button><button class="btn no" data-no="${r.id}" type="button">Not them</button></div></div></div>`).join("");
+  for (const img of box.querySelectorAll("img[data-crop]")) api(`/reviews/${img.dataset.crop}/crop`).then(b => img.src = URL.createObjectURL(b)).catch(() => {});
+}
+$("reviews").addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const id = b.dataset.yes || b.dataset.no, ref = $("reviews").querySelector(`input[data-ref="${id}"]`);
+  try { await api(`/reviews/${id}/resolve`, { method: "POST", json: { confirm: !!b.dataset.yes, add_reference: !!(b.dataset.yes && ref?.checked) } }); } catch (err) { showErr("statusLine", err); }
+  refresh();
+});
+
+// ------------------------------------------------------------- classroom activity
+$("actStart").addEventListener("click", async () => {
+  try { await api(`/sessions/${$("session").value}/activity/start`, { method: "POST", json: { duration_minutes: +$("actMinutes").value, window_seconds: +$("actWindow").value, annotated_video: $("actVideo").checked } }); refreshActivity(); }
+  catch (e) { showErr("actStatus", "Could not start: " + e.message); }
+});
+$("actStop").addEventListener("click", async () => { try { await api(`/sessions/${$("session").value}/activity/stop`, { method: "POST" }); } catch (e) { showErr("actStatus", e); } refreshActivity(); });
+
+let actPoll = null;
+async function refreshActivity() {
+  clearTimeout(actPoll);
+  const sid = $("session").value;
+  if (!sid || !TABS_BY_ROLE[role]?.includes("activity")) return;
+  try {
+    act = await api(`/sessions/${sid}/activity`);
+    const sess = (await api(`/sessions?course_id=${$("course").value}`)).find(s => String(s.id) === sid);
+    act._camera = sess ? await cameraOfRoom(sess.classroom_id) : null;
+    renderActivity();
+  } catch (e) { showErr("actStatus", e); }
+  if (act && act.running) actPoll = setTimeout(refreshActivity, 5000);
+  if (tab === "activity") startLive();
+}
+function renderActivity() {
+  $("actStart").hidden = act.running; $("actStop").hidden = !act.running;
+  $("actLimits").innerHTML = act.limitations.map(l => `<li>${esc(l)}</li>`).join("");
+  const run = act.runs[act.runs.length - 1];
+  if (!run) { $("actStatus").textContent = "No analysis for this session yet. Start it when the lesson begins."; $("actMetrics").innerHTML = ""; $("actChart").innerHTML = ""; return; }
+  const s = run.summary;
+  $("actStatus").innerHTML = (act.running ? "<strong>Analysing…</strong> summaries appear at the end of each period. " : "<strong>Finished.</strong> ")
+    + `${run.samples} camera samples, ${s.windows} period${s.windows === 1 ? "" : "s"} (${s.windows_with_good_visibility} with good visibility). About ${s.people_median} people in view.`
+    + (run.last_error ? ` <span class="error">${esc(run.last_error)}</span>` : "");
+  const m = (v, k, nm) => `<div class="metric${nm ? " nm" : ""}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  $("actMetrics").innerHTML = m(pct(s.facing_front_share), "of visible faces facing the front")
+    + m(pct(s.head_down_share), "of visible faces looking down")
+    + m(s.phone_events, "times a phone was visible")
+    + (s.hand_raise_events == null ? m("not measured", "raised hands (pose model off)", true) : m(s.hand_raise_events, "raised hands"));
+  $("actChart").innerHTML = chart(run.windows);
+  const nmv = (v, k) => v == null ? m("not measured", k, true) : m(v, k);
+  $("actMetrics2").innerHTML = m(s.people_max, "most people in view") + nmv(s.standing_people_max, "most people standing (experimental)")
+    + m(s.moving_people, "people who moved around (experimental)") + m(`${s.entries} / ${s.exits}`, "entries / exits (experimental)");
+  const EP = { phone_visible: "Phone visible", hand_raised: "Hand raised", standing: "Standing" };
+  const epTable = (list) => `<table class="ev-table"><thead><tr><th>Event</th><th>Person</th><th>From</th><th>To</th><th>Duration</th><th>Evidence</th></tr></thead><tbody>${list.map(e =>
+      `<tr><td>${EP[e.type] || esc(e.type)}</td><td class="num">#${e.track}</td><td class="num">${mmss(e.start_s)}</td><td class="num">${mmss(e.end_s)}</td><td class="num">${Math.round(e.duration_s)} s</td><td class="how">${esc(e.evidence)}</td></tr>`).join("")}</tbody></table>`;
+  const all = run.episodes || [], obsEp = all.filter(e => e.type !== "standing"), stEp = all.filter(e => e.type === "standing");
+  $("actEpisodes").innerHTML = (obsEp.length ? epTable(obsEp) + `<p class="how">"Person #n" is an anonymous track number for this run only, not a student. "Phone visible" includes phones lying on a desk; "hand raised" means an arm above the head, for any reason.</p>` : `<p class="empty">No phone or raised-hand episodes in this run.</p>`)
+    + (stEp.length ? `<details><summary class="how">${stEp.length} standing episodes (experimental, not validated)</summary>${epTable(stEp)}</details>` : "");
+  $("actVideoBox").innerHTML = run.has_video ? `<button class="btn btn-quiet" type="button" id="actVidBtn">Show annotated video</button>` : `<p class="empty">${act.running ? "The video is written while the analysis runs." : "No annotated video for this run."}</p>`;
+  if (run.has_video) $("actVidBtn").onclick = () => showVideo(`/sessions/${$("session").value}/activity/runs/${run.run_id}/video`, "actVideoBox");
+  $("actStatusTable").innerHTML = Object.entries(act.indicator_status || {}).map(([k, v]) => `<tr><td>${esc(k.replaceAll("_", " "))}</td><td class="how">${esc(v)}</td></tr>`).join("");
+}
+function chart(ws) {
+  if (!ws.length) return `<p class="empty">The first period summary appears after ${$("actWindow").selectedOptions[0].text}.</p>`;
+  const W = 760, H = 220, L = 40, R = 12, T = 12, B = 34, end = ws[ws.length - 1].end_s || 1;
+  const x = (t) => L + (W - L - R) * t / end, y = (v) => T + (H - T - B) * (1 - v);
+  const line = (k, color) => { const pts = ws.filter(w => w.visibility === "ok" && w[k] != null).map(w => `${x((w.start_s + w.end_s) / 2).toFixed(1)},${y(w[k]).toFixed(1)}`);
+    return pts.length ? `<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${pts.join(" ")}"/>` + pts.map(p => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3.5" fill="${color}"/>`).join("") : ""; };
+  const shade = ws.filter(w => w.visibility !== "ok").map(w => `<rect x="${x(w.start_s)}" y="${T}" width="${Math.max(1, x(w.end_s) - x(w.start_s))}" height="${H - T - B}" fill="#E5EAE7"><title>${esc(w.notes.join(" "))}</title></rect>`).join("");
+  const phones = ws.filter(w => w.phone_events).map(w => `<text x="${x((w.start_s + w.end_s) / 2)}" y="${H - B + 28}" text-anchor="middle" font-size="12" fill="var(--absent)">${w.phone_events}×phone</text>`).join("");
+  const grid = [0, .5, 1].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--muted)">${v * 100}%</text>`).join("");
+  const ticks = [0, end / 2, end].map(t => `<text x="${x(t)}" y="${H - B + 14}" text-anchor="middle" font-size="12" fill="var(--muted)">${mmss(t)}</text>`).join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Share of visible faces facing the front and looking down, per period">${shade}${grid}${ticks}${line("facing_front_share", "var(--present)")}${line("head_down_share", "var(--excused)")}${phones}</svg>
+    <p class="legend"><span><i style="background:var(--present)"></i>Facing the front</span><span><i style="background:var(--excused)"></i>Looking down</span><span><i style="background:#E5EAE7;height:10px"></i>Too few faces visible</span></p>`;
+}
+
+// ------------------------------------------------------------- exams
+let examAction = null;
+async function loadExams(select) {
+  if (select && select !== examId) {
+    examId = select;
+    if (tab === "exam") {
+      clearTimeout(liveTimer);
+      liveRequest?.abort();
+      examPreviewMessage("Loading exam preview…");
+    }
+  }
+  try {
+    exams = await api("/exams");
+    for (const ex of exams) {
+      if (ex.running && !ex.snapshot_url && !ex.video_path) ex._camera = await cameraOfRoom(ex.classroom_id);
+    }
+    if (!exams.some(e => e.id === examId)) examId = exams[0]?.id ?? null;
+    $("examList").innerHTML = exams.length ? exams.map(e => `<button type="button" data-exam="${e.id}" aria-current="${e.id === examId}">
+        <strong>${esc(e.exam_code)}</strong> <span class="how">${esc(e.title || "")}</span><br><span class="how">${{ scheduled: "Not started", monitoring: "Monitoring now", ended: "Ended" }[e.status]} · ${esc(e.supervisor_name)}</span></button>`).join("")
+      : `<p class="empty">No exam sessions yet.</p>`;
+    await refreshExam();
+  } catch (e) { showErr("examStatus", e); }
+}
+$("examList").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) loadExams(+b.dataset.exam); });
+$("newExam").addEventListener("click", async () => {
+  const [availableRooms, schema] = await Promise.all([api("/classrooms"),
+    fetch("/openapi.json").then(response => response.json()).catch(() => null)]);
+  rooms = availableRooms;
+  const detail = $("examForm").phone_detail;
+  const supportsDetail = Boolean(schema?.components?.schemas?.RulesIn?.properties?.phone_detail);
+  detail.disabled = !supportsDetail;
+  detail.closest("label").hidden = !supportsDetail;
+  $("examRoom").innerHTML = rooms.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join("");
+  $("examForm").supervisor_name.value = $("reviewerName").value; $("examFormMsg").textContent = "";
+  $("examDialog").showModal();
+});
+$("examForm").addEventListener("submit", async (e) => {
+  if (e.submitter?.value !== "create") return;
+  e.preventDefault();
+  const f = e.target, n = (v) => v === "" ? null : +v;
+  const body = { exam_code: f.exam_code.value, classroom_id: +f.classroom_id.value, supervisor_name: f.supervisor_name.value,
+    duration_minutes: +f.duration_minutes.value, keep_evidence: f.keep_evidence.checked,
+    video_path: f.video_path.value.trim() || null, recording_started_at: iso(f.recording_started_at.value),
+    rules: { phone_enabled: f.phone_enabled.checked, ...(!f.phone_detail.disabled && f.phone_detail.checked ? { phone_detail: true } : {}),
+      extra_person_enabled: f.extra_person_enabled.checked, expected_people: n(f.expected_people.value),
+      head_turns_enabled: f.head_turns_enabled.checked, interaction_enabled: f.interaction_enabled.checked } };
+  try { const ex = await api("/exams", { method: "POST", json: body }); $("examDialog").close(); loadExams(ex.id); }
+  catch (err) { showErr("examFormMsg", err); }
+});
+async function setExamMonitoring(start) {
+  const id = examId;
+  if (id === null || examAction !== null) return;
+  examAction = id;
+  clearTimeout(examPoll);
+  updateExamButtons(exams.find(ex => ex.id === id));
+  $("examStatus").textContent = start ? "Preparing exam monitoring…" : "Stopping exam monitoring…";
+  try {
+    const options = { method: "POST" };
+    if (start) options.json = { annotated_video: $("examVideo").checked };
+    await api(`/exams/${id}/monitor/${start ? "start" : "stop"}`, options);
+    await loadExams();
+  } catch (err) {
+    if (examId === id) {
+      showErr("examStatus", err);
+      if (!start) examPoll = setTimeout(loadExams, 4000);
+    }
+  } finally {
+    examAction = null;
+    updateExamButtons(exams.find(ex => ex.id === examId));
+  }
+}
+$("examStart").addEventListener("click", () => setExamMonitoring(true));
+$("examStop").addEventListener("click", () => setExamMonitoring(false));
+$("examCsv").addEventListener("click", async () => {
+  const ex = exams.find(x => x.id === examId); const blob = await api(`/exams/${examId}/report.csv`);
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `exam_${ex.exam_code}_alerts.csv` }); a.click(); URL.revokeObjectURL(a.href);
+});
+$("examVid").addEventListener("click", () => showVideo(`/exams/${examId}/video`, "examVideoBox"));
+$("alertFilters").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; alertFilter = b.dataset.f; refreshExam(); });
+$("reviewerName").addEventListener("change", () => store.set("sc_reviewer", $("reviewerName").value.trim()));
+
+function updateExamButtons(ex) {
+  $("examStart").disabled = !ex || examAction !== null || ex.status === "ended" || ex.running;
+  $("examStart").hidden = !!ex?.running;
+  $("examStop").hidden = !ex?.running;
+  $("examStop").disabled = examAction !== null;
+  $("examCsv").disabled = !ex; $("examVid").hidden = !ex?.has_video;
+}
+
+async function refreshExam() {
+  clearTimeout(examPoll);
+  const ex = exams.find(x => x.id === examId);
+  updateExamButtons(ex);
+  if (!ex?.running) examPreviewMessage("The exam preview appears while monitoring is running.");
+  else if (!ex.snapshot_url && ex.video_path) examPreviewMessage("Recording preview is available after the backend update.");
+  if (!ex) { $("pendingCount").textContent = "–"; $("alerts").innerHTML = ""; $("alertFilters").innerHTML = ""; return; }
+  try {
+    const [rep, all] = await Promise.all([api(`/exams/${ex.id}/report`), api(`/exams/${ex.id}/alerts`)]);
+    if (examId !== ex.id) return;
+    $("examTitle").textContent = `${ex.exam_code}${ex.title ? " – " + ex.title : ""}`;
+    $("pendingCount").textContent = rep.unreviewed;
+    const rules = ex.rules, on = [rules.phone_enabled && (rules.phone_detail ? "phones with extra detail" : "phones"), rules.extra_person_enabled && rules.expected_people != null && `more than ${rules.expected_people + rules.extra_person_tolerance} people`,
+      rules.restricted_zones.length && "restricted areas", rules.head_turns_enabled && "repeated head turns", rules.interaction_enabled && "neighbours facing each other"].filter(Boolean);
+    $("examStatus").innerHTML = ({ scheduled: "Not started.", monitoring: "<strong>Monitoring…</strong> new alerts appear here within seconds.", ended: "<strong>Monitoring ended.</strong>" }[rep.status])
+      + ` Source: ${esc(rep.source || "camera")}. Looking for: ${on.join(", ") || "nothing (all rules off)"}. ${rep.samples} samples analysed.` + (rep.last_error ? ` <span class="error">${esc(rep.last_error)}</span>` : "");
+    const counts = { pending: 0, all: all.length }; all.forEach(a => counts[a.status] = (counts[a.status] || 0) + 1);
+    $("alertFilters").innerHTML = [["pending", "To review"], ["all", "All"], ...Object.keys(STATUS_LABEL).filter(k => k !== "pending" && counts[k]).map(k => [k, STATUS_LABEL[k]])]
+      .map(([f, t]) => `<button type="button" data-f="${f}" aria-pressed="${alertFilter === f}">${t} ${counts[f] ?? 0}</button>`).join("");
+    const list = all.filter(a => alertFilter === "all" || a.status === alertFilter).reverse();
+    $("alerts").innerHTML = list.length ? list.map(alertCard).join("") : `<p class="empty">${alertFilter === "pending" ? "Nothing to review." : "No alerts in this group."}</p>`;
+    for (const img of $("alerts").querySelectorAll("img[data-ev]")) api(`/alerts/${img.dataset.ev}/evidence`).then(b => img.src = URL.createObjectURL(b)).catch(() => {});
+  } catch (e) { showErr("examStatus", e); }
+  if (ex.running) examPoll = setTimeout(() => loadExams(examId), 4000);
+  if (tab === "exam") startLive();
+}
+function alertCard(a) {
+  const reviewed = a.status !== "pending";
+  return `<div class="card alert ${a.status}" data-alert="${a.id}">
+    ${a.has_evidence ? `<img alt="Snapshot for this alert" data-ev="${a.id}">` : `<div class="noimg"></div>`}
+    <div><div class="head"><strong>${esc(a.label)}</strong><span class="t">at ${mmss(a.video_time_s)} · confidence ${a.confidence.toFixed(2)}</span><span class="pill ${a.status}">${STATUS_LABEL[a.status]}</span></div>
+      <div>${esc(a.description)}</div>
+      ${reviewed ? `<p class="why">${esc(a.reviewer)}${a.review_comment ? ": " + esc(a.review_comment) : ""}</p>` : ""}
+      <textarea placeholder="Comment (optional)" aria-label="Comment">${esc(a.review_comment || "")}</textarea>
+      <div class="acts">${DECISIONS.map(([d, l]) => `<button class="btn ${d === "event_confirmed" ? "btn-ink" : "btn-quiet"}" type="button" data-d="${d}" ${a.status === d ? "disabled" : ""}>${l}</button>`).join("")}</div></div></div>`;
+}
+$("alerts").addEventListener("click", async (e) => {
+  const img = e.target.closest("img[data-ev]");
+  if (img) { $("zoom").querySelector("img").src = img.src; $("zoom").showModal(); return; }
+  const b = e.target.closest("button[data-d]"); if (!b) return;
+  const card = b.closest("[data-alert]"); const reviewer = $("reviewerName").value.trim();
+  if (!reviewer) { $("reviewerName").focus(); showErr("examStatus", "Enter your name on the right first; it is recorded with each decision."); return; }
+  try { await api(`/alerts/${card.dataset.alert}/review`, { method: "POST", json: { decision: b.dataset.d, reviewer, comment: card.querySelector("textarea").value || null } }); }
+  catch (err) { showErr("examStatus", err); }
+  refreshExam();
+});
+
+// ------------------------------------------------------------- administration
+let adminArea = "students", stSel = null, coSel = null, imp = null, allStudents = [], allCourses = [];
+$("adminNav").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; adminArea = b.dataset.a; if (adminArea !== "rooms") stopClassroomPreview(); loadAdmin(); });
+function adminOk(t) { $("adminMsg").textContent = t || ""; }
+async function loadAdmin() {
+  document.querySelectorAll("#adminNav button").forEach(b => b.setAttribute("aria-pressed", b.dataset.a === adminArea));
+  document.querySelectorAll("[data-admin]").forEach(d => d.hidden = d.dataset.admin !== adminArea);
+  try {
+    if (adminArea === "students") await loadStudents();
+    if (adminArea === "courses") await loadCoursesAdmin();
+    if (adminArea === "rooms") await loadRooms();
+    if (adminArea === "import") renderImport();
+  } catch (e) { showErr("adminMsg", e); }
+}
+async function formJSON(form) { const o = {}; new FormData(form).forEach((v, k) => { o[k] = typeof v === "string" ? (v.trim() || null) : v; }); return o; }
+
+// students
+let stTimer = null;
+$("stSearch").addEventListener("input", () => { clearTimeout(stTimer); stTimer = setTimeout(loadStudents, 250); });
+$("stInactive").addEventListener("change", loadStudents);
+$("stNew").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try { const st = await api("/students", { method: "POST", json: await formJSON(e.target) }); e.target.reset(); stSel = st.id; adminOk(`Added ${st.full_name}. Now add 2-5 reference photos.`); await loadStudents(); }
+  catch (err) { showErr("adminMsg", err); }
+});
+async function loadStudents() {
+  const q = $("stSearch").value.trim();
+  allStudents = await api(`/students${$("stInactive").checked ? "" : "?active=true"}${q ? ($("stInactive").checked ? "?" : "&") + "q=" + encodeURIComponent(q) : ""}`);
+  $("stTable").innerHTML = allStudents.length ? allStudents.map(st => `<tr${st.id === stSel ? ' style="background:#F1F4F2"' : ""}>
+      <td class="name">${esc(st.full_name)}</td><td class="num">${esc(st.student_number)}</td>
+      <td>${st.active ? "active" : '<span class="how">deactivated</span>'}</td><td class="how">${esc(st.data_source)}</td>
+      <td><button class="btn btn-quiet" type="button" data-st="${st.id}" style="padding:4px 10px">Open</button></td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No students. Add one above or use Import photos.</td></tr>`;
+  if (stSel) await showStudent(stSel); 
+}
+$("stTable").addEventListener("click", (e) => { const b = e.target.closest("button[data-st]"); if (b) { stSel = +b.dataset.st; loadStudents(); } });
+async function showStudent(id) {
+  let d; try { d = await api(`/students/${id}`); } catch (e) { stSel = null; $("stDetail").innerHTML = ""; return; }
+  $("stDetail").innerHTML = `<h2>${esc(d.full_name)}</h2>
+    <p class="status-line">${esc(d.student_number)} · ${d.active ? "active" : "deactivated"} · ${d.attendance_records} attendance records</p>
+    ${d.warnings.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join("")}
+    <h3>Reference photos (${d.faces.length} of max ${d.max_faces})</h3>
+    <div class="thumbs">${d.faces.map(f => `<figure>${f.has_image ? `<img data-face="${f.id}" alt="Reference photo">` : `<div class="noimg"></div>`}
+      <figcaption>${f.origin === "camera_confirmed" ? "from camera" : "photo"}${f.face_px ? ` · ${f.face_px}px` : ""}<br>
+      <button class="btn btn-quiet" type="button" data-delface="${f.id}" style="padding:2px 8px;font-size:12px">Delete</button></figcaption></figure>`).join("") || '<p class="empty">None yet.</p>'}</div>
+    ${d.face_consistency_min != null ? `<p class="how">Lowest similarity between this student's photos: ${d.face_consistency_min.toFixed(2)} (below 0.30 usually means a wrong photo).</p>` : ""}
+    <div class="form-row" style="margin-top:12px"><label>Add a photo<input type="file" id="stPhoto" accept="image/*"></label></div>
+    <h3>Courses</h3><p>${d.courses.map(c => esc(c.code)).join(", ") || '<span class="empty">none</span>'}</p>
+    <h3>Edit</h3>
+    <form id="stEdit"><div class="form-row"><label>Full name<input name="full_name" value="${esc(d.full_name)}"></label><label>Student ID<input name="student_number" value="${esc(d.student_number)}"></label></div>
+      <div class="acts"><button class="btn btn-ink">Save</button>
+      <button class="btn btn-quiet" type="button" id="stActive">${d.active ? "Deactivate" : "Reactivate"}</button>
+      <button class="btn btn-quiet" type="button" id="stErase">Erase all face data</button>
+      <button class="btn no" type="button" id="stDelete">Delete student</button></div></form>`;
+  for (const img of $("stDetail").querySelectorAll("img[data-face]")) api(`/students/${id}/faces/${img.dataset.face}/image`).then(b => img.src = URL.createObjectURL(b)).catch(() => {});
+  $("stEdit").onsubmit = async (e) => { e.preventDefault(); try { await api(`/students/${id}`, { method: "PATCH", json: await formJSON(e.target) }); adminOk("Saved."); loadStudents(); } catch (err) { showErr("adminMsg", err); } };
+  $("stActive").onclick = async () => { try { await api(`/students/${id}`, { method: "PATCH", json: { active: !d.active } }); adminOk(d.active ? "Deactivated: kept for history, no longer on class lists." : "Reactivated."); loadStudents(); } catch (err) { showErr("adminMsg", err); } };
+  $("stErase").onclick = async () => { if (!confirm(`Erase all reference photos and face data of ${d.full_name}?`)) return; try { await api(`/students/${id}/faces`, { method: "DELETE" }); adminOk("Face data erased."); showStudent(id); } catch (err) { showErr("adminMsg", err); } };
+  $("stDelete").onclick = async () => {
+    const c = prompt(`Type the student ID (${d.student_number}) to delete ${d.full_name}. Students with attendance history cannot be deleted; deactivate them instead.`); if (!c) return;
+    try { await api(`/students/${id}?confirm=${encodeURIComponent(c)}`, { method: "DELETE" }); stSel = null; $("stDetail").innerHTML = ""; adminOk("Student deleted with their photos and face data."); loadStudents(); } catch (err) { showErr("adminMsg", err); } };
+  $("stPhoto").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append("image", f);
+    try { await api(`/students/${id}/faces`, { method: "POST", body: fd }); adminOk("Photo added."); } catch (err) { showErr("adminMsg", err); }
+    showStudent(id);
+  };
+  $("stDetail").querySelectorAll("button[data-delface]").forEach(b => b.onclick = async () => { try { await api(`/students/${id}/faces/${b.dataset.delface}`, { method: "DELETE" }); showStudent(id); } catch (err) { showErr("adminMsg", err); } });
+}
+
+// photo import with review
+$("impUpload").addEventListener("click", async () => {
+  const files = $("impFiles").files; if (!files.length) return adminOk("Choose the photos first.");
+  const fd = new FormData(); for (const f of files) fd.append("files", f);
+  adminOk(`Checking ${files.length} photos… (about a second per photo)`);
+  try { imp = await api("/imports", { method: "POST", body: fd }); [allStudents, allCourses] = await Promise.all([api("/students"), api("/courses")]); adminOk(""); renderImport(); }
+  catch (e) { showErr("adminMsg", e); }
+});
+const IMP = { ok: ["ok", "Ready"], multiple_faces: ["flag", "Several faces: check"], multiple_faces_ambiguous: ["bad", "Several faces"], no_face: ["bad", "No face"],
+  too_small: ["bad", "Face too small"], unreadable: ["bad", "Unreadable"], unsupported: ["bad", "Not a photo"], duplicate_file: ["bad", "Duplicate file"], already_enrolled: ["bad", "Already enrolled"] };
+function renderImport() {
+  if (!imp) { $("impBox").innerHTML = ""; return; }
+  const c = imp.counts, stOpts = (sel) => allStudents.map(st => `<option value="${st.id}" ${st.id === sel ? "selected" : ""}>${esc(st.full_name)} (${esc(st.student_number)})</option>`).join("");
+  $("impBox").innerHTML = `<p class="status-line">${imp.items.length} files: ${Object.entries(c).map(([k, v]) => `${v} ${(IMP[k] || [0, k])[1].toLowerCase()}`).join(", ")}.</p>
+    <table class="imp"><thead><tr><th></th><th>File</th><th>Check</th><th>Decision</th></tr></thead><tbody>${imp.items.map(it => {
+      const p = it.proposal || { action: "skip" }, usable = ["ok", "multiple_faces"].includes(it.status), tag = IMP[it.status] || ["bad", it.status];
+      return `<tr data-i="${it.index}"><td>${it.stored ? `<img data-imp="${it.index}" alt="">` : ""}</td>
+        <td><strong>${esc(it.file)}</strong>${it.face_px ? `<div class="how">face ${it.face_px}px</div>` : ""}</td>
+        <td><span class="tag ${tag[0]}">${esc(tag[1])}</span>${(it.notes || []).map(n => `<div class="warn">${esc(n)}</div>`).join("")}
+          ${it.best_match ? `<div class="how">closest enrolled: ${esc(it.best_match.full_name)} (${it.best_match.similarity.toFixed(2)})</div>` : ""}</td>
+        <td>${usable ? `<select data-act><option value="new" ${p.action === "new" ? "selected" : ""}>New student</option><option value="existing" ${p.action === "existing" ? "selected" : ""}>Existing student</option><option value="skip" ${p.action === "skip" ? "selected" : ""}>Skip</option></select>
+          <div data-new ${p.action === "new" ? "" : "hidden"}><input data-name value="${esc(p.full_name || it.proposed_name || "")}" placeholder="full name" style="margin-top:4px;width:100%"><input data-num value="${esc(p.student_number || "")}" placeholder="student ID" style="margin-top:4px;width:100%"></div>
+          <div data-ex ${p.action === "existing" ? "" : "hidden"}><select data-sid style="margin-top:4px;max-width:240px">${stOpts(p.student_id)}</select></div>` : '<span class="how">not importable</span>'}</td></tr>`; }).join("")}</tbody></table>
+    <div class="form-row" style="margin-top:12px"><label>Enroll everyone imported in<select id="impCourse"><option value="">(no course)</option>${allCourses.map(c => `<option value="${c.id}">${esc(c.code)} ${esc(c.name)}</option>`).join("")}</select></label>
+      <button class="btn btn-start" id="impConfirm" type="button">Confirm import</button><button class="btn btn-quiet" id="impDiscard" type="button">Discard</button></div>
+    <p class="how">Photos with the same name and ID become one student with several reference photos. Staged photos are deleted after you confirm or discard.</p>`;
+  for (const img of $("impBox").querySelectorAll("img[data-imp]")) api(`/imports/${imp.batch_id}/photos/${img.dataset.imp}`).then(b => img.src = URL.createObjectURL(b)).catch(() => {});
+  $("impBox").querySelectorAll("select[data-act]").forEach(sel => sel.onchange = () => { const tr = sel.closest("tr"); tr.querySelector("[data-new]").hidden = sel.value !== "new"; tr.querySelector("[data-ex]").hidden = sel.value !== "existing"; });
+  $("impDiscard").onclick = async () => { try { await api(`/imports/${imp.batch_id}`, { method: "DELETE" }); imp = null; renderImport(); adminOk("Import discarded; staged photos deleted."); } catch (e) { showErr("adminMsg", e); } };
+  $("impConfirm").onclick = async () => {
+    const decisions = [...$("impBox").querySelectorAll("tr[data-i]")].map(tr => {
+      const sel = tr.querySelector("select[data-act]"), i = +tr.dataset.i;
+      if (!sel || sel.value === "skip") return { index: i, action: "skip" };
+      if (sel.value === "existing") return { index: i, action: "existing", student_id: +tr.querySelector("select[data-sid]").value };
+      return { index: i, action: "new", full_name: tr.querySelector("[data-name]").value.trim() || null, student_number: tr.querySelector("[data-num]").value.trim() || null };
+    });
+    try {
+      const r = await api(`/imports/${imp.batch_id}/confirm`, { method: "POST", json: { decisions, course_id: $("impCourse").value ? +$("impCourse").value : null } });
+      imp = null; renderImport(); adminOk(`Imported: ${r.created_students.length} new students, ${r.photos_added} reference photos.` + (r.skipped.length ? ` Skipped: ${r.skipped.join("; ")}` : ""));
+    } catch (e) { showErr("adminMsg", e); }
+  };
+}
+
+// courses
+$("coNew").addEventListener("submit", async (e) => { e.preventDefault(); try { const c = await api("/courses", { method: "POST", json: await formJSON(e.target) }); e.target.reset(); coSel = c.id; loadCoursesAdmin(); loadCourses(); } catch (err) { showErr("adminMsg", err); } });
+async function loadCoursesAdmin() {
+  [allCourses, rooms, allStudents] = await Promise.all([api("/courses"), api("/classrooms"), api("/students?active=true")]);
+  $("coTable").innerHTML = allCourses.map(c => `<tr><td class="name">${esc(c.code)}</td><td>${esc(c.name)}</td><td>${esc(c.teacher_name || "")}</td><td>${esc(c.term || "")}</td>
+    <td><select data-coroom="${c.id}"><option value="">–</option>${rooms.map(r => `<option value="${r.id}" ${r.id === c.classroom_id ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></td>
+    <td><button class="btn btn-quiet" type="button" data-co="${c.id}" style="padding:4px 10px">Students</button></td></tr>`).join("") || `<tr><td colspan="6" class="empty">No courses yet.</td></tr>`;
+  if (coSel) showCourse(coSel);
+}
+$("coTable").addEventListener("change", async (e) => { const s = e.target.closest("select[data-coroom]"); if (!s) return; try { await api(`/courses/${s.dataset.coroom}`, { method: "PATCH", json: { classroom_id: s.value ? +s.value : null } }); adminOk("Saved."); } catch (err) { showErr("adminMsg", err); } });
+$("coTable").addEventListener("click", (e) => { const b = e.target.closest("button[data-co]"); if (b) { coSel = +b.dataset.co; showCourse(coSel); } });
+async function showCourse(id) {
+  const c = allCourses.find(x => x.id === id); if (!c) return;
+  const enrolled = await api(`/courses/${id}/students`); const inIds = new Set(enrolled.map(s => s.id));
+  $("coDetail").innerHTML = `<h2>${esc(c.code)} students (${enrolled.length})</h2>
+    <table><tbody>${enrolled.map(s => `<tr><td>${esc(s.full_name)}</td><td class="num">${esc(s.student_number)}</td><td><button class="btn btn-quiet" type="button" data-unenroll="${s.id}" style="padding:2px 8px;font-size:13px">Remove</button></td></tr>`).join("") || '<tr><td class="empty">Nobody enrolled.</td></tr>'}</tbody></table>
+    <h3>Add students</h3><select id="coAdd" multiple size="8" style="width:100%">${allStudents.filter(s => !inIds.has(s.id)).map(s => `<option value="${s.id}">${esc(s.full_name)} (${esc(s.student_number)})</option>`).join("")}</select>
+    <p class="acts" style="margin-top:8px"><button class="btn btn-ink" type="button" id="coAddBtn">Add selected</button></p>`;
+  $("coAddBtn").onclick = async () => { const ids = [...$("coAdd").selectedOptions].map(o => +o.value); if (!ids.length) return; try { await api(`/courses/${id}/enrollments`, { method: "POST", json: { student_ids: ids } }); showCourse(id); } catch (err) { showErr("adminMsg", err); } };
+  $("coDetail").querySelectorAll("button[data-unenroll]").forEach(b => b.onclick = async () => { try { await api(`/courses/${id}/enrollments/${b.dataset.unenroll}`, { method: "DELETE" }); showCourse(id); } catch (err) { showErr("adminMsg", err); } });
+}
+
+// classrooms & cameras
+$("rmNew").addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/classrooms", { method: "POST", json: await formJSON(e.target) }); e.target.reset(); rooms = []; loadRooms(); } catch (err) { showErr("adminMsg", err); } });
+let dssLookup;
+function updateCameraSource() {
+  const useDss = $("camType").value === "dss";
+  $("camManual").hidden = $("camSource").disabled = useDss;
+  $("camDss").hidden = !useDss;
+  $("dssChannel").disabled = true;
+  $("dssReload").disabled = false;
+  $("dssTest").disabled = true;
+  $("camAdd").disabled = useDss;
+  $("camMsg").textContent = "";
+  return useDss;
+}
+async function loadDssChannels() {
+  dssLookup?.abort();
+  const lookup = dssLookup = new AbortController();
+  const channels = $("dssChannel");
+  const selection = channels.value;
+  $("dssReload").disabled = $("dssTest").disabled = $("camAdd").disabled = channels.disabled = true;
+  $("camMsg").textContent = "Loading authorized DSS channels…";
+  channels.replaceChildren(new Option("Loading channels…", ""));
+  try {
+    const result = await api("/dahua/channels", { signal: lookup.signal, cache: "no-store" });
+    if (lookup.signal.aborted) return;
+    channels.replaceChildren(new Option(result.count ? "Choose a channel" : "No channels returned", ""));
+    for (const channel of result.channels) {
+      const availability = channel.online === true ? "Online" : channel.online === false ? "Offline" : "Status unknown";
+      channels.add(new Option(`${channel.name} (${channel.channel_id}) · ${availability}`, channel.channel_id));
+    }
+    if (result.channels.some(channel => channel.channel_id === selection)) channels.value = selection;
+    channels.disabled = !result.count;
+    $("dssTest").disabled = $("camAdd").disabled = !channels.value;
+    $("camMsg").textContent = result.count ? `${result.count} authorized ${result.count === 1 ? "channel" : "channels"} loaded.` : result.note;
+  } catch (err) {
+    if (lookup.signal.aborted) return;
+    channels.replaceChildren(new Option("Channels unavailable", ""));
+    showErr("camMsg", err);
+  } finally {
+    if (!lookup.signal.aborted) $("dssReload").disabled = false;
+  }
+}
+$("camType").addEventListener("change", () => {
+  dssLookup?.abort();
+  if (updateCameraSource()) loadDssChannels();
+});
+$("dssReload").addEventListener("click", loadDssChannels);
+$("dssChannel").addEventListener("change", () => {
+  $("dssTest").disabled = $("camAdd").disabled = !$("dssChannel").value;
+  $("camMsg").textContent = "";
+});
+$("dssTest").addEventListener("click", async () => {
+  const channel = $("dssChannel").value;
+  const lookup = dssLookup;
+  if (!channel) return;
+  $("camMsg").textContent = "Connecting to the DSS channel…";
+  $("dssTest").disabled = true;
+  const isSelected = () => !lookup.signal.aborted && $("camType").value === "dss" && $("dssChannel").value === channel;
+  try {
+    const result = await api("/dahua/probe", { method: "POST", json: { channel_id: channel } });
+    const { width, height, error } = result.diagnostics;
+    if (isSelected()) $("camMsg").textContent = result.stream_opened ? `OK: ${width}×${height}` : `Not reachable: ${error || "no frame"}`;
+  } catch (err) {
+    if (isSelected()) showErr("camMsg", err);
+  } finally {
+    if (isSelected()) $("dssTest").disabled = false;
+  }
+});
+$("camNew").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const body = await formJSON(e.target);
+    if ($("camType").value === "dss") body.source = `dss://${$("dssChannel").value}`;
+    await api("/cameras", { method: "POST", json: body });
+    e.target.reset();
+    dssLookup?.abort();
+    updateCameraSource();
+    await loadRooms();
+  } catch (err) { showErr("camMsg", err); }
+});
+async function loadRooms() {
+  const [rms, cams] = await Promise.all([api("/classrooms"), api("/cameras")]); rooms = rms;
+  $("rmTable").innerHTML = rms.map(r => `<tr><td class="name">${esc(r.name)}</td><td>${esc(r.code || "")}</td><td>${esc(r.building || "")}</td>
+    <td><select data-rmcam="${r.id}"><option value="">(none)</option>${cams.map(c => `<option value="${c.id}" ${c.id === r.camera_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></td>
+    <td><input type="checkbox" data-rmact="${r.id}" ${r.active ? "checked" : ""} aria-label="active"></td>
+    <td><button class="btn btn-quiet" type="button" data-preview="${r.id}" ${r.active && cams.some(c => c.id === r.camera_id && c.active) ? "" : "disabled"}>Preview</button></td></tr>`).join("") || `<tr><td colspan="6" class="empty">No classrooms yet.</td></tr>`;
+  $("camTable").innerHTML = cams.map(c => `<tr><td class="name">${esc(c.name)}${c.active ? "" : ' <span class="how">(off)</span>'}</td><td class="how" style="word-break:break-all">${esc(c.source_masked)}</td>
+    <td><button class="btn btn-quiet" type="button" data-camtest="${c.id}" style="padding:2px 8px;font-size:13px">Test</button></td></tr>`).join("") || `<tr><td colspan="3" class="empty">No cameras yet.</td></tr>`;
+}
+$("rmTable").addEventListener("change", async (e) => {
+  const s = e.target.closest("[data-rmcam],[data-rmact]"); if (!s) return;
+  const id = s.dataset.rmcam || s.dataset.rmact;
+  const body = s.dataset.rmcam ? { camera_id: s.value ? +s.value : null } : { active: s.checked };
+  if (s.dataset.rmcam && !s.value) { adminOk("To remove a camera from a room, assign another one or deactivate the room."); return loadRooms(); }
+  try {
+    await api(`/classrooms/${id}`, { method: "PATCH", json: body });
+    if (Number(id) === previewRoomId) stopClassroomPreview();
+    adminOk("Saved.");
+    await loadRooms();
+  } catch (err) { showErr("adminMsg", err); }
+});
+let previewRequest = null, previewRoomId = null;
+function stopClassroomPreview() {
+  previewRequest?.abort();
+  previewRequest = null;
+  previewRoomId = null;
+  $("roomPreview").hidden = true;
+  $("previewImage").hidden = true;
+  $("previewImage").removeAttribute("src");
+}
+$("previewStop").addEventListener("click", stopClassroomPreview);
+window.addEventListener("pagehide", stopClassroomPreview);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopClassroomPreview(); });
+$("rmTable").addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-preview]");
+  if (button) openClassroomPreview(rooms.find(room => room.id === Number(button.dataset.preview)));
+});
+async function openClassroomPreview(room) {
+  if (!room) return;
+  stopClassroomPreview();
+  const request = previewRequest = new AbortController();
+  const image = $("previewImage");
+  const status = $("previewStatus");
+  previewRoomId = room.id;
+  $("previewRoomName").textContent = room.name;
+  $("roomPreview").hidden = false;
+  status.textContent = "Connecting to the classroom camera…";
+  let ended = false;
+  for (let attempt = 0; attempt < 2 && !request.signal.aborted && !ended; attempt++) {
+    try {
+      const response = await apiRequest(`/classrooms/${room.id}/preview`, { signal: request.signal });
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let pending = "";
+      try {
+        while (!request.signal.aborted) {
+          const { value, done } = await reader.read();
+          if (done || request.signal.aborted) break;
+          const lines = (pending + value).split("\n");
+          pending = lines.pop();
+          for (const line of lines) {
+            const event = JSON.parse(line);
+            if (event.status === "live") {
+              image.src = `data:image/jpeg;base64,${event.jpeg}`;
+              image.hidden = false;
+              status.textContent = "Live";
+            } else {
+              image.hidden = true;
+              image.removeAttribute("src");
+              status.textContent = event.message;
+              ended = event.status === "ended";
+            }
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } catch (err) {
+      if (request.signal.aborted) return;
+      if (!(err instanceof TypeError)) {
+        image.hidden = true;
+        image.removeAttribute("src");
+        showErr("previewStatus", err);
+        return;
+      }
+    }
+    if (!ended && !request.signal.aborted) {
+      image.hidden = true;
+      image.removeAttribute("src");
+      status.textContent = attempt === 0 ? "Preview disconnected. Reconnecting…" : "Preview disconnected. Select Preview to try again.";
+      if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+  }
+}
+$("camTable").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-camtest]"); if (!b) return;
+  $("camMsg").textContent = "Connecting to the camera…";
+  try { const r = await api(`/cameras/${b.dataset.camtest}/health`); $("camMsg").textContent = r.ok ? `OK: ${r.width}×${r.height}` : `Not reachable: ${r.error || "no frame"}`; }
+  catch (err) { showErr("camMsg", err); }
+});
+
+key ? boot() : askKey();
+</script>
+</body>
+</html>
