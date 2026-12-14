@@ -160,6 +160,7 @@ class ProctorEngine:
         cands += self._head_down_still(obs)
         cands += self._stood_up(obs)
         cands += self._unnatural(obs)
+        cands += self._hands_at_head(obs)
         cands += self._talking(obs)
         photos = self._photos(obs)
         # the red flag says it all: no plain "phone visible" for the same person for a minute after it
@@ -267,7 +268,17 @@ class ProctorEngine:
         """A phone found by the second check (OWLv2) on the desk or in the lap of a student who was already
         bowed over or hiding the hands: the case the first detector cannot see (a phone lying flat)."""
         out = []
+        seen = self.__dict__.setdefault("_sl_seen", {})  # tid -> [(t, box)]
         for tid, ph in getattr(obs, "second_look", []) or []:
+            # one sighting can be a paper corner or a pencil case (0.36 once): the same spot twice within a
+            # minute is a phone (real ones were found 2-4 times in a row, room 404)
+            size = max(ph.box[2] - ph.box[0], ph.box[3] - ph.box[1])
+            hist = [x for x in seen.get(tid, []) if obs.t - x[0] <= 60]
+            again = any(abs((x[1][0] + x[1][2]) / 2 - ph.center[0]) <= 1.5 * size
+                        and abs((x[1][1] + x[1][3]) / 2 - ph.center[1]) <= 1.5 * size for x in hist)
+            seen[tid] = hist + [(obs.t, ph.box)]
+            if not again:
+                continue
             self._flag(tid, "phone", obs.t, 12)
             if obs.t - self._held_last.get(tid, -1e9) < 60:
                 continue
@@ -463,6 +474,77 @@ class ProctorEngine:
                                       f"{what} for 5 s or more (towards a neighbour?).", [p.box], p.track_id, cat, sev, wt))
         for tid in [t for t in hist if obs.t - hist[t][-1][0] > 30]:
             del hist[tid]
+        return out
+
+    def _hands_at_head(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """Head down with the hands up at the head or face for 10 s: not writing. A phone is easily hidden in
+        the hands like this (room 404, 14 Dec), but a student thinking sits the same way, so it is a 'watch'
+        signal; the observer also sends this student's head and hands to the second look (OWLv2), and a phone
+        found there becomes a serious event of its own."""
+        if "head_hands" in self.blocked:
+            return []
+        from app.vision.observe import hands_at_head
+        hist = self.__dict__.setdefault("_hah_hist", {})  # tid -> [(t, on)]
+        last = self.__dict__.setdefault("_hah_last", {})
+        room = self.__dict__.get("_bow_room") or []
+        norm = statistics.median(x[2] for x in room) if len(room) >= 20 else None
+        out = []
+        out += self._face_covered(obs, last)
+        for p in obs.persons:
+            if p.kp is None or self._is_up(p) is True:
+                continue
+            g = self.gaze.g.get(p.track_id)
+            base = statistics.median(g.pit_hist) if g is not None and len(g.pit_hist) >= 8 else None
+            on = hands_at_head(p, base, norm)
+            h = [x for x in hist.get(p.track_id, []) if obs.t - x[0] <= 12] + [(obs.t, on)]
+            hist[p.track_id] = h
+            win = [x for x in h if obs.t - x[0] <= 10]
+            if not on or len(win) < 5 or obs.t - win[0][0] < 9.0 or sum(x[1] for x in win) < 0.8 * len(win):
+                continue
+            self._flag(p.track_id, "hands at head", obs.t, 3)
+            if obs.t - last.get(p.track_id, -1e9) < 90:
+                continue
+            last[p.track_id] = obs.t
+            cat, sev, wt, _ = EVENT_TYPES["head_hands"]
+            out.append(AlertCandidate(
+                "head_hands", f"t{p.track_id}", obs.t, 0.5,
+                f"Head down with the hands at the head for {obs.t - win[0][0]:.0f} s, not writing. A phone can be "
+                f"hidden in the hands like this; the hands were checked again by the second look. Watch the clip.",
+                [p.box], p.track_id, cat, sev, wt))
+        for tid in [t for t in hist if obs.t - hist[t][-1][0] > 15]:
+            del hist[tid]
+        return out
+
+    def _face_covered(self, obs: FrameObservation, last: dict) -> list[AlertCandidate]:
+        """The same posture when the body pose cannot see it: with a hood and both hands over the head the pose
+        model finds no head or wrists (room 404, 14 Dec). What remains is the face: clearly visible before
+        (28 px or more in most samples of the last minute) and gone for 15 s while the student sits in place."""
+        fh = self.__dict__.setdefault("_face_hist", {})  # tid -> [(t, face_ok)]
+        out = []
+        for p in obs.persons:
+            ok = p.face_box is not None and p.face_box[2] - p.face_box[0] >= 28
+            h = [x for x in fh.get(p.track_id, []) if obs.t - x[0] <= 90] + [(obs.t, ok)]
+            fh[p.track_id] = h
+            if ok or self._is_up(p) is True:
+                continue
+            recent = [x for x in h if obs.t - x[0] <= 15]
+            before = [x for x in h if 15 < obs.t - x[0] <= 90]
+            if len(recent) < 6 or recent[-1][0] - recent[0][0] < 14 or sum(x[1] for x in recent) > 0.1 * len(recent):
+                continue
+            if len(before) < 10 or sum(x[1] for x in before) < 0.6 * len(before):
+                continue  # a face that was never clearly seen (back row, small) proves nothing
+            self._flag(p.track_id, "hands at head", obs.t, 3)
+            if obs.t - last.get(p.track_id, -1e9) < 90:
+                continue
+            last[p.track_id] = obs.t
+            cat, sev, wt, _ = EVENT_TYPES["head_hands"]
+            out.append(AlertCandidate(
+                "head_hands", f"t{p.track_id}", obs.t, 0.45,
+                "Face covered or hidden for 15 s while sitting in place (it was clearly visible before): head down "
+                "with the hands over the face or under a hood. A phone can be hidden like this; the second look "
+                "checked the hands. Watch the clip.", [p.box], p.track_id, cat, sev, wt))
+        for tid in [t for t in fh if obs.t - fh[t][-1][0] > 30]:
+            del fh[tid]
         return out
 
     def _bowed_still(self, obs: FrameObservation, last: dict) -> list[AlertCandidate]:

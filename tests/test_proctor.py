@@ -517,3 +517,58 @@ def test_a_broken_track_in_the_same_seat_is_one_student_and_results_are_stable()
     assert names == ["Person #1", "Person #2"]
     one = next(x for x in first if x["name"] == "Person #1")
     assert one["seen_min"] == 4.0 and one["phone_min"] == 2.0
+
+
+def _head_down_hands(tid, x, hands_up, face=False):
+    """Seated, head bowed (+0.1), wrists either up at the head or down on the paper."""
+    p = _seated(tid, x, 0.1)
+    if face:
+        p.face_box = (x + 30, 270, x + 70, 300)
+        p.pitch, p.yaw = -35.0, 0.0
+    hx, hy = x + 50, 300 - 0.1 * 60 - 3
+    if hands_up:
+        p.kp[9] = (hx - 20, hy + 10, 0.8); p.kp[10] = (hx + 20, hy + 12, 0.8)
+    else:
+        p.kp[9] = (x + 30, 360, 0.8); p.kp[10] = (x + 70, 362, 0.8)
+    return p
+
+
+def test_head_down_with_the_hands_at_the_head_for_10_s_is_a_watch_signal_but_writing_is_not():
+    eng = engine()
+    out = []
+    for i in range(60):  # 30 s: writing for 10 s, then hands up at the head
+        people = [_head_down_hands(7, 100, hands_up=i >= 20), _head_down_hands(8, 400, hands_up=False, face=True)]
+        out += eng.update(FrameObservation(i * 0.5, 1280, 720, people))[0]
+    hits = [c for c in out if c.type == "head_hands"]
+    assert [c.track_id for c in hits] == [7] and hits[0].severity == "watch"
+
+    eng2 = engine()
+    out2 = []
+    for i in range(60):  # touches the face for 3 s now and then: not raised
+        out2 += eng2.update(FrameObservation(i * 0.5, 1280, 720, [_head_down_hands(7, 100, hands_up=(i % 20) < 6)]))[0]
+    assert not [c for c in out2 if c.type == "head_hands"]
+
+
+def test_a_clearly_seen_face_covered_for_15_s_while_seated_is_a_watch_signal():
+    eng = engine()
+    out = []
+    for i in range(160):  # 80 s: face visible for 60 s, then covered (hands / hood) for 20 s
+        front = person(7, 100, pitch=-15)
+        front.box = (100, 250, 230, 400)                     # seated, near the camera
+        front.face_box = (140, 260, 180, 300) if i < 120 else None
+        back = person(9, 600, face=False)                     # face never clearly seen: proves nothing
+        back.box = (600, 250, 700, 380)
+        out += eng.update(FrameObservation(i * 0.5, 1280, 720, [front, back]))[0]
+    hits = [c for c in out if c.type == "head_hands"]
+    assert [c.track_id for c in hits] == [7] and "covered" in hits[0].description
+
+
+def test_a_single_second_look_sighting_is_not_enough():
+    eng = engine()
+    out = []
+    for i in range(40):
+        o = FrameObservation(i * 0.5, 1280, 720, [person(5, 100)])
+        if i == 4:  # once only, e.g. a paper corner
+            o.second_look = [(5, Detection("cell_phone", 0.36, (130, 330, 160, 345)))]
+        out += eng.update(o)[0]
+    assert not [c for c in out if c.type == "phone_held"]

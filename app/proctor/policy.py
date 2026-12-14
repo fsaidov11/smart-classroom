@@ -57,6 +57,7 @@ EVENT_TYPES: dict[str, tuple[str, str, float, str]] = {
     "head_down_still": ("device", "high", 40.0, "Head far down and still"),
     "talking": ("gaze", "high", 30.0, "Talking to a neighbour"),
     "stood_up": ("presence", "high", 30.0, "Stood up during the exam"),
+    "head_hands": ("device", "watch", 20.0, "Head down, hands at the head or face covered"),
     "unnatural_pose": ("gaze", "watch", 18.0, "Leaning or turned out of the sitting position"),
     "phone_visible": ("device", "high", 45.0, "Phone visible"),
     "gaze_aside_down": ("gaze", "watch", 22.0, "Looking towards a neighbour's desk"),

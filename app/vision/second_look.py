@@ -64,6 +64,8 @@ class SecondLook:
 
     def detect(self, crop_bgr: np.ndarray) -> list[tuple[float, int, tuple[float, float, float, float]]]:
         """(score, prompt index, box in crop pixels) for every confident object, best first."""
+        if not self._load():
+            return []
         import cv2
         from PIL import Image
         torch = self._torch

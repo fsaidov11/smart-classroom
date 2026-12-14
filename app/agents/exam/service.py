@@ -271,7 +271,7 @@ class ExamAgent:
                 lvl = r.get("level", "ok")
                 now = r.get("now") or []
                 hot = [f for f in now if f in ("red flag", "phone", "talking", "head down", "standing")]
-                aside = [f for f in now if f.startswith("looking") or f in ("hands hidden", "leaning")]
+                aside = [f for f in now if f.startswith("looking") or f in ("hands hidden", "leaning", "hands at head")]
                 # colour = what is happening RIGHT NOW first, then the score so far
                 color = "red" if (hot or lvl == "review") else "amber" if (aside or lvl == "watch") else "green"
                 tag = r.get("label", f"#{p.track_id}") + (f" {r['score']:.0f}" if r.get("score") else "")

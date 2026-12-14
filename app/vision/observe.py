@@ -471,7 +471,18 @@ class Observer:
                 s += 2
             if p.face_box is None and hb is not None:
                 s += 1  # face hidden while the body is seen
+            if hands_at_head(p) or covered(p):
+                s += 2  # head down, hands up at the head / face covered: a phone hidden in the hands
             return s
+
+        seen = self.__dict__.setdefault("_face_seen", {})  # track -> last time its face was clearly visible
+        for p in obs.persons:
+            if p.face_box is not None and p.face_box[2] - p.face_box[0] >= 28:
+                seen[p.track_id] = t
+
+        def covered(p):
+            last_face = seen.get(p.track_id)
+            return p.face_box is None and last_face is not None and 6 <= t - last_face <= 120
 
         cands = sorted(((suspicious(p), p) for p in obs.persons), key=lambda x: -x[0])
         for s, p in cands:
@@ -479,14 +490,41 @@ class Observer:
                 continue
             x1, y1, x2, y2 = p.box
             bw, bh = x2 - x1, y2 - y1
-            # the desk in front and the lap: below the shoulders, a bit wider than the body
-            cx1, cy1 = int(max(0, x1 - 0.35 * bw)), int(max(0, y1 + 0.15 * bh))
+            # the desk in front and the lap: below the shoulders, a bit wider than the body; with the hands at
+            # the head, from the top of the head down
+            top = y1 - 0.05 * bh if (hands_at_head(p) or covered(p)) else y1 + 0.15 * bh
+            cx1, cy1 = int(max(0, x1 - 0.35 * bw)), int(max(0, top))
             cx2, cy2 = int(min(w, x2 + 0.35 * bw)), int(min(h, y2 + 0.45 * bh))
             if cx2 - cx1 < 32 or cy2 - cy1 < 32:
                 continue
             hands = wrists(p.kp, 0.2) if p.kp is not None else []
             self.second_look.submit(p.track_id, frame[cy1:cy2, cx1:cx2], (cx1, cy1), hands, t)
             break
+
+
+def hands_at_head(p: PersonObs, own_pitch: float | None = None, class_bow: float | None = None) -> bool:
+    """Head down and a hand up at the head or face, the other not writing: a hand within 0.9 shoulder widths of
+    the head and level with it. 'Down' = pitched 15 deg below the student's own usual angle (or 30 deg), or the face hidden, or the head
+    lower than the class's usual height above the shoulders."""
+    if p.kp is None:
+        return False
+    b = head_bow(p.kp)
+    if b is None:
+        return False
+    bow, hx, hy, sw = b
+    ws = wrists(p.kp, 0.2)
+    # at the head = level with it or above (a writer's hand on the paper is 0.5-0.8 shoulder widths below the
+    # bowed head, demo video); a hand down on the paper means the student is writing
+    near = [w for w in ws if ((w[0] - hx) ** 2 + (w[1] - hy) ** 2) ** 0.5 <= 0.9 * sw and w[1] - hy <= 0.25 * sw]
+    if not near or any(w[1] - hy >= 0.45 * sw for w in ws):
+        return False
+    if p.pitch is not None:
+        down = p.pitch <= -30 or (own_pitch is not None and p.pitch - own_pitch <= -15)
+    else:
+        down = True  # face hidden (by the hood, the hands or the bowed head) with the hands up there
+    if class_bow is not None and bow <= class_bow - 0.25:
+        down = True
+    return down
 
 
 def mouth_ratio(lm) -> float | None:
