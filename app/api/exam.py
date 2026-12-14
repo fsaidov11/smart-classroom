@@ -508,8 +508,10 @@ STILL_MAX_AGE_S = 55.0
 
 
 @router.get("/proctor/rooms")
-def rooms(db: Session = Depends(get_db), agent: ExamAgent = Depends(get_exam)):
+def rooms(request: Request, db: Session = Depends(get_db), agent: ExamAgent = Depends(get_exam)):
     from app.models import Camera
+    from app.api.quick import running_class
+    act = getattr(request.app.state, "activity", None)
     running = {}
     for ex in db.scalars(select(ExamSession).where(ExamSession.status == ExamStatus.monitoring)):
         if agent.running(ex.id) and not ex.video_path:
@@ -521,7 +523,8 @@ def rooms(db: Session = Depends(get_db), agent: ExamAgent = Depends(get_exam)):
                     "camera": {"id": cam.id, "name": cam.name, "active": cam.active,
                                "kind": "dss" if cam.source.startswith("dss://") else "rtsp" if cam.source.startswith("rtsp") else "file"}
                     if cam else None,
-                    "exam": running.get(r.id), "people": _COUNTS.get(r.id)})
+                    "exam": running.get(r.id), "lesson": running_class(db, act, r.id) if act and not running.get(r.id) else None,
+                    "people": _COUNTS.get(r.id)})
     return out
 
 

@@ -458,7 +458,7 @@ def test_roles(client, classroom_setup, monkeypatch):
     assert client.post("/api/students", headers=T, json={"student_number": "Z", "full_name": "Z"}).status_code == 403
     assert client.get("/api/exams", headers=T).status_code == 403
     assert client.get("/api/exams", headers=S).status_code == 200
-    assert client.get(f"/api/sessions/{sid}/attendance", headers=S).status_code == 403
+    assert client.get(f"/api/sessions/{sid}/attendance", headers=S).status_code == 200  # mentors run general classes too (14 Dec)
     assert client.get("/api/events", headers=T).status_code == 403  # integrations: admin only
 
 
@@ -517,3 +517,55 @@ def test_expired_evidence_is_purged(client, classroom_setup):
     assert client.post("/api/admin/purge-evidence").json() == {"removed_files": 1}
     assert not Path(path).exists()
     assert client.get(f"/api/alerts/{alert['id']}/evidence").status_code == 404
+
+
+# ------------------------------------------------------------------ one-click start in a room (mentor and admin)
+def test_quick_start_class_and_exam(client, classroom_setup, monkeypatch):
+    room = classroom_setup["room"]["id"]
+    script = [([person(1), person(2)], []) for _ in range(40)]
+    install(client, "activity", script)
+    install(client, "exam", script)
+    monkeypatch.setattr(get_settings(), "supervisor_key", "quick-mentor")
+    mentor = {"X-API-Key": "quick-mentor"}
+    # a mentor starts a general class with one click: the room's course is reused, no form
+    r = client.post(f"/api/rooms/{room}/start", json={"mode": "class"}, headers=mentor)
+    assert r.status_code == 201, r.text
+    c = r.json()
+    assert c["mode"] == "class" and c["url"] == f"#/lessons/{c['id']}/activity" and c["course"] == "Computer Vision"
+    rooms = client.get("/api/proctor/rooms", headers=mentor).json()
+    card = next(x for x in rooms if x["id"] == room)
+    if card["lesson"]:                                                             # still running: the card says so, a second start is refused
+        assert card["lesson"]["id"] == c["id"]
+        assert client.post(f"/api/rooms/{room}/start", json={"mode": "exam"}, headers=mentor).status_code == 409
+    client.app.state.registry.wait(("activity", c["id"]), 10)
+    assert client.get(f"/api/sessions/{c['id']}/activity", headers=mentor).status_code == 200   # the mentor may open the class page
+    # then an exam, also one click: no check-in, events from the start
+    r = client.post(f"/api/rooms/{room}/start", json={"mode": "exam", "mentor": "Mr Test"}, headers=mentor)
+    assert r.status_code == 201, r.text
+    e = r.json()
+    ex = client.get(f"/api/exams/{e['id']}", headers=mentor).json()
+    assert ex["supervisor_name"] == "Mr Test" and ex["course_id"] == classroom_setup["course"]["id"]
+    assert ex["rules"]["policy"]["exam_type"] == "paper"
+    client.app.state.registry.wait(("exam", e["id"]), 10)
+
+
+def test_quick_start_needs_a_camera_and_a_known_mode(client):
+    room = client.post("/api/classrooms", json={"name": "Lab 9"}).json()
+    assert client.post(f"/api/rooms/{room['id']}/start", json={"mode": "class"}).status_code == 409
+    assert client.post(f"/api/rooms/{room['id']}/start", json={"mode": "party"}).status_code == 422
+    assert client.post("/api/rooms/9999/start", json={"mode": "exam"}).status_code == 404
+
+
+def test_quick_start_class_without_a_course_makes_a_general_one(client):
+    cam = client.post("/api/cameras", json={"name": "c", "source": "rtsp://10.0.0.9/s"}).json()
+    room = client.post("/api/classrooms", json={"name": "Lab 2", "camera_id": cam["id"]}).json()
+    install(client, "activity", [([person(1)], [])] * 3)
+    install(client, "exam", [([person(1)], [])] * 3)
+    r = client.post(f"/api/rooms/{room['id']}/start", json={"mode": "class"})
+    assert r.status_code == 201, r.text and r.json()["course"] == "General class · Lab 2"
+    assert r.json()["course"] == "General class · Lab 2"
+    client.app.state.registry.wait(("activity", r.json()["id"]), 10)
+    r = client.post(f"/api/rooms/{room['id']}/start", json={"mode": "exam"})
+    assert r.status_code == 201, r.text
+    assert client.get(f"/api/exams/{r.json()['id']}").json()["rules"]["policy"]["exam_type"] == "pc_lab"   # a lab: computer lab exam
+    client.app.state.registry.wait(("exam", r.json()["id"]), 10)

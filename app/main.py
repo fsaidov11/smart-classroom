@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from app.agents.activity.service import ActivityAgent
 from app.agents.base import LoopRegistry
 from app.agents.exam.service import ExamAgent, purge_expired_evidence
-from app.api import activity, admin, attendance, exam, system, dahua
+from app.api import activity, admin, attendance, exam, quick, system, dahua
 from app.api.deps import current_role, require
 from app.attendance.runner import RunnerManager, recover_interrupted_sessions
 from app.config import get_settings
@@ -95,9 +95,10 @@ def admin_writes(request: Request, role: str = Depends(current_role)) -> None:
 
 
 app.include_router(admin.router, prefix="/api", tags=["administration"], dependencies=[Depends(admin_writes)])
-app.include_router(attendance.router, prefix="/api", tags=["agent 1: attendance"], dependencies=[Depends(require("teacher"))])
-app.include_router(activity.router, prefix="/api", tags=["agent 2: classroom activity"], dependencies=[Depends(require("teacher"))])
+app.include_router(attendance.router, prefix="/api", tags=["agent 1: attendance"], dependencies=[Depends(require("teacher", "supervisor"))])
+app.include_router(activity.router, prefix="/api", tags=["agent 2: classroom activity"], dependencies=[Depends(require("teacher", "supervisor"))])
 app.include_router(exam.router, prefix="/api", tags=["agent 3: exam invigilation"], dependencies=[Depends(require("supervisor"))])
+app.include_router(quick.router, prefix="/api", tags=["one-click start"], dependencies=[Depends(require("teacher", "supervisor"))])
 app.include_router(system.router, prefix="/api", tags=["system"])
 app.include_router(dahua.router, prefix="/api")
 

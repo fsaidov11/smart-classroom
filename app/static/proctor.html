@@ -296,6 +296,7 @@
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   @media (max-width: 1100px) { .live, .review, .crit { grid-template-columns: 1fr; } .kv { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 800px) { .shell { grid-template-columns: 1fr; } aside { position: static; height: auto; } main { padding: 24px 16px 48px; } .rooms { grid-template-columns: 1fr; } .stats { flex-wrap: wrap; } }
+.qs{display:flex;gap:8px}.room.cls{cursor:pointer;outline:1px solid var(--line,rgba(127,127,127,.25))}
 </style>
 <style media="print">
     aside, .tabs, .no-print, #toasts { display: none !important; } .shell { display: block; } main { padding: 0; max-width: none; } .ev { break-inside: avoid; }
@@ -436,13 +437,14 @@ function pageRooms() {
   const live = S.rooms.filter(r => r.exam).length;
   $("main").innerHTML = `<div class="page-head"><div><h1>Rooms</h1><div class="sub">${plural(S.rooms.length, "room", "rooms")} with cameras · ${live ? plural(live, "exam", "exams") + " running" : "no exam running"}</div></div><span class="sp"></span>
       <div class="clock"><div class="tc" id="clock"></div><div id="today"></div></div></div>
-    <div class="rooms">${S.rooms.map(r => `<div class="card room ${r.exam ? "go" : ""}" data-room="${r.id}">
+    <div class="rooms">${S.rooms.map(r => `<div class="card room ${r.exam ? "go" : r.lesson ? "cls" : ""}" data-room="${r.id}">
       <div class="pic">${r.camera ? `<span class="msg">Connecting to the camera</span><img alt="Camera picture of ${esc(r.name)}" data-still="${r.id}" style="opacity:0"><span class="age" data-age="${r.id}" hidden></span><span class="count" data-count="${r.id}" ${r.people == null ? "hidden" : ""}>${r.people == null ? "" : plural(r.people, "person", "people") + " in view"}</span>` : `<span>No camera in this room</span>`}
         ${r.exam ? `<span class="tag"><span class="rec">REC</span>${esc(r.exam.code)}</span>` : ""}</div>
       <div class="room-b"><div><b>${esc(r.name)}</b><div class="t3" style="font-size:13px">${esc(r.camera ? r.camera.name : "No camera")}</div></div><span class="sp"></span>
-        ${r.exam ? `<span class="t2">Open the exam</span>` : S.role === "admin" && r.camera ? `<button class="btn sm" data-start="${r.id}">Start an exam here</button>` : `<span class="t3">Free</span>`}</div></div>`).join("")}</div>`;
-  document.querySelectorAll(".room.go").forEach(c => c.onclick = () => { const r = S.rooms.find(x => x.id === +c.dataset.room); if (r && r.exam) location.hash = `#/exam/${r.exam.id}/live`; });
-  document.querySelectorAll("[data-start]").forEach(b => b.onclick = e => { e.stopPropagation(); newExam(+b.dataset.start); });
+        ${r.exam ? `<span class="t2">Exam running · Open</span>` : r.lesson ? `<span class="t2">Class running · Open</span>` : r.camera ? `<span class="qs"><button class="btn sm primary" data-q="exam" data-room-id="${r.id}" title="Proctoring: phones, standing, talking, head turns, posture">Start exam</button><button class="btn sm" data-q="class" data-room-id="${r.id}" title="General class: a behaviour rating for each student">Start class</button></span>` : `<span class="t3">No camera</span>`}</div></div>`).join("")}</div>
+    <p class="t3" style="margin-top:16px;font-size:13px"><b>Start exam</b> raises events: phone, photographing, standing up, talking, unnatural position, head turned or staring at a neighbour. <b>Start class</b> gives every student a behaviour rating. Both start at once; stop them from their page.</p>`;
+  document.querySelectorAll(".room.go, .room.cls").forEach(c => c.onclick = () => { const r = S.rooms.find(x => x.id === +c.dataset.room); if (r && r.exam) location.hash = `#/exam/${r.exam.id}/live`; else if (r && r.lesson) location.hash = `#/lessons/${r.lesson.id}/activity`; });
+  document.querySelectorAll("[data-q]").forEach(b => b.onclick = e => { e.stopPropagation(); quickStart(+b.dataset.roomId, b.dataset.q, b); });
   const stamp = {};
   const load = () => document.querySelectorAll("img[data-still]").forEach(img => {
     const id = img.dataset.still, n = new Image();
@@ -1048,7 +1050,7 @@ async function paneActivity() {
 }
 const RATING = { "good": ["ok", "Good"], "fair": ["watch", "Fair"], "needs attention": ["high", "Needs attention"], "not enough data": ["", "Not enough data"] };
 function ratingsCard(rows, running) {
-  if (!rows.length) return `<div class="card" style="margin-top:20px"><div class="card-h" style="padding-bottom:8px"><h2>Behaviour ratings</h2></div><p class="t3" style="font-size:13px;margin:0">${running ? "The first ratings appear after the first 5 minutes." : "No students were seen long enough to rate."}</p></div>`;
+  if (!rows.length) return `<div class="card" style="margin-top:20px"><div class="card-h" style="padding-bottom:8px"><h2>Behaviour ratings</h2></div><p class="t3" style="font-size:13px;margin:0;padding:0 20px 20px">${running ? "The first ratings appear after the first 5 minutes." : "No students were seen long enough to rate."}</p></div>`;
   const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
   const mins = v => v ? `${v} min` : "–";
   return `<div class="card" style="margin-top:20px"><div class="card-h" style="padding-bottom:8px"><h2>Behaviour ratings</h2><span class="t3" style="font-size:12px;margin-left:auto">Lowest first${running ? " · updates every 5 min" : ""}</span></div>
@@ -1111,6 +1113,16 @@ async function pageSettings() {
 /* ------------------------------------------------------------------ new exam */
 let ETYPE = "pc_lab";
 function segType() { document.querySelectorAll("#typeSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === ETYPE))); }
+/* one click: start an exam or a general class in this room at once (no form, no check-in) */
+async function quickStart(roomId, mode, btn) {
+  const r = S.rooms.find(x => x.id === roomId), all = document.querySelectorAll(`[data-room-id="${roomId}"]`);
+  all.forEach(b => b.disabled = true); btn.textContent = "Starting";
+  try {
+    const out = await api(`/rooms/${roomId}/start`, { json: { mode, mentor: localStorage.getItem("px_name") || null } });
+    toast(mode === "exam" ? `Exam started in ${r ? r.name : "the room"}` : `Class started in ${r ? r.name : "the room"}`, out.course ? `Names from ${out.course}` : "People show as Unknown until photos are added");
+    await refreshLists(); location.hash = out.url;
+  } catch (e) { toast("Could not start", e.message, "high"); all.forEach(b => b.disabled = false); btn.textContent = mode === "exam" ? "Start exam" : "Start class"; }
+}
 function newExam(roomId) {
   $("fRoom").innerHTML = S.rooms.map(r => `<option value="${r.id}" ${r.id === roomId ? "selected" : ""}>${esc(r.name)}${r.camera ? "" : " (no camera)"}</option>`).join("");
   $("fCourse").innerHTML = `<option value="">None, people stay Unknown</option>` + S.courses.map(c => `<option value="${c.id}">${esc(c.code)} · ${esc(c.name)}</option>`).join("");
