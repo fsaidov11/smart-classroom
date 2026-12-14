@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from app.agents.activity.service import ActivityAgent
 from app.agents.base import LoopRegistry
 from app.agents.exam.service import ExamAgent, purge_expired_evidence
-from app.api import activity, admin, attendance, exam, quick, system, dahua
+from app.api import activity, admin, attendance, exam, members, quick, system, dahua
 from app.api.deps import current_role, require
 from app.attendance.runner import RunnerManager, recover_interrupted_sessions
 from app.config import get_settings
@@ -107,6 +107,7 @@ app.include_router(activity.router, prefix="/api", tags=["agent 2: classroom act
 app.include_router(exam.router, prefix="/api", tags=["agent 3: exam invigilation"], dependencies=[Depends(require("supervisor"))])
 app.include_router(quick.router, prefix="/api", tags=["one-click start"], dependencies=[Depends(require("teacher", "supervisor"))])
 app.include_router(system.router, prefix="/api", tags=["system"])
+app.include_router(members.router, prefix="/api", tags=["people and access keys"])
 app.include_router(dahua.router, prefix="/api")
 
 

@@ -369,3 +369,17 @@ class ExamParticipant(Base):
     first_seen_s: Mapped[float | None] = mapped_column(Float)
     last_seen_s: Mapped[float | None] = mapped_column(Float)
     face_path: Mapped[str | None] = mapped_column(String(500))
+
+
+class Member(Base):
+    """A person with their own access key (mentor, teacher or admin). Only a SHA-256 of the key is stored."""
+    __tablename__ = "members"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    role: Mapped[str] = mapped_column(String(20))  # admin | supervisor | teacher
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    key_hint: Mapped[str] = mapped_column(String(8))  # last 4 characters, to tell keys apart
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

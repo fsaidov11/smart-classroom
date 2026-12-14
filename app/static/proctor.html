@@ -49,6 +49,16 @@
   label.fl { display: grid; gap: 8px; color: var(--t2); font-size: 13px; }
   .kc { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; font: 500 11px/1 var(--mono); color: var(--t2); }
   .warnbar .sp { flex: 1; }
+  #signin { position: fixed; inset: 0; z-index: 50; background: var(--bg, #0e0e10); display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .signin-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; background: var(--side, #151517); border: 1px solid var(--line-2, #2a2a2e); border-radius: 16px; padding: 32px; }
+  .signin-card h1 { margin: 0; font-size: 24px; font-weight: 500; }
+  .signin-card p { margin: 0; }
+  .signin-brand { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .signin-err { color: var(--red); font-size: 13px; min-height: 18px; }
+  .who { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line, #222); }
+  .who div { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .who b { font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .who small { font-size: 11px; color: var(--t3); }
   .warnbar { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 12px 16px; border-radius: 12px; background: rgba(245, 166, 35, .10); border: 1px solid rgba(245, 166, 35, .35); font-size: 14px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--t3); display: inline-block; }
   .dot.high, .dot.review { background: var(--red); } .dot.watch { background: var(--amber); } .dot.info { background: var(--accent); } .dot.ok, .dot.here { background: var(--green); } .dot.away { background: var(--amber); } .dot.missing { background: #3a3a3e; }
@@ -335,6 +345,7 @@
     <div class="exams" id="examNav"></div>
     <button class="link" id="newExam" style="margin:8px 10px 0;height:32px"><svg class="i"><use href="#i-plus"/></svg>New exam</button>
     <div class="side-foot">
+      <div class="who" id="whoRow" hidden><div><b id="whoName"></b><small id="whoRole"></small></div><button class="link" id="signOut" style="font-size:12px">Sign out</button></div>
       <div class="row"><span class="dot" id="connDot"></span><span id="connText">Connecting</span></div>
       <button class="link" id="soundBtn" style="font-size:12px"><svg class="i" style="width:14px;height:14px"><use href="#i-bell"/></svg><span id="soundTxt"></span></button>
     </div>
@@ -383,15 +394,83 @@ const S = { role: null, exams: [], rooms: [], courses: [], crit: null, exam: nul
 async function api(path, opts = {}) {
   const headers = { ...(KEY() ? { "X-API-Key": KEY() } : {}), ...(opts.json ? { "Content-Type": "application/json" } : {}) };
   const r = await fetch("/api" + path, { method: opts.method || (opts.json || opts.body ? "POST" : "GET"), headers, body: opts.json ? JSON.stringify(opts.json) : opts.body });
+  if (r.status === 401 && path !== "/me" && KEY()) { showSignIn("Your key no longer works. Ask the admin for a new one."); }
   if (!r.ok) { let m = r.statusText; try { const j = await r.json(); m = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {} const e = new Error(m); e.status = r.status; throw e; }
   return (r.headers.get("content-type") || "").includes("json") ? r.json() : r;
 }
 
+/* ------------------------------------------------------------------ sign in */
+const ROLE_LABEL = { admin: "Admin", supervisor: "Exam mentor", teacher: "Teacher" };
+function showSignIn(msg) {
+  localStorage.removeItem("px_key");
+  let el = $("signin");
+  if (!el) { el = document.createElement("div"); el.id = "signin"; document.body.appendChild(el); }
+  el.innerHTML = `<form class="signin-card" id="signinForm" autocomplete="off">
+      <div class="signin-brand"><svg class="i"><use href="#i-cam"/></svg>Smart Classroom</div>
+      <h1>Sign in</h1>
+      <p class="t2">Enter the access key you were given. This browser remembers it until you sign out.</p>
+      <label class="fl">Access key<input class="f" id="signinKey" type="password" required autofocus spellcheck="false"></label>
+      <p class="signin-err" id="signinErr">${esc(msg || "")}</p>
+      <button class="btn primary" style="width:100%;justify-content:center">Sign in</button>
+      <p class="t3" style="font-size:12px;margin:0">No key? Ask the person who runs Smart Classroom.</p></form>`;
+  $("signinKey").focus();
+  $("signinForm").onsubmit = async ev => {
+    ev.preventDefault();
+    const k = $("signinKey").value.trim(); if (!k) return;
+    localStorage.setItem("px_key", k);
+    try { await api("/me"); el.remove(); boot(); }
+    catch (e) { localStorage.removeItem("px_key"); $("signinErr").textContent = e.status === 401 ? "This key does not work. Check it, or ask the admin for a new one." : e.message; }
+  };
+}
+function renderWho() {
+  const el = $("whoRow"); if (!el) return;
+  if (!KEY()) { el.hidden = true; return; }  // open access on this computer: nobody to sign out
+  el.hidden = false;
+  $("whoName").textContent = (S.me && S.me.name) || ROLE_LABEL[S.role] || S.role;
+  $("whoRole").textContent = S.me && S.me.name ? ROLE_LABEL[S.role] || "" : "shared key";
+}
+function signOut() { localStorage.removeItem("px_key"); localStorage.removeItem("px_name"); location.hash = ""; location.reload(); }
+
+/* ------------------------------------------------------------------ people (Settings, admin only) */
+async function loadPeople() {
+  const card = $("peopleCard"); if (!card) return;
+  const people = await api("/members").catch(() => null);
+  if (!people) { card.remove(); return; }
+  const ago = d => { if (!d) return "never"; const m = (Date.now() - utc(d)) / 60000; return m < 2 ? "just now" : m < 60 ? Math.round(m) + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
+  card.innerHTML = `<div class="card-h" style="padding-bottom:8px"><h2>People and access keys</h2><span class="sp"></span><span class="t3" style="font-size:12px">Each person signs in with their own key</span></div>
+    <div id="newKeyBox"></div>
+    <div class="mini-list">${people.length ? people.map(m => `<div${m.active ? "" : ' style="opacity:.55"'}><span class="dot ${m.active ? "ok" : ""}"></span><span>${esc(m.name)}</span><span class="t3" style="font-size:12px">${esc(m.role_label)}</span><span class="mono t3" style="font-size:12px">key …${esc(m.key_hint)}</span><span class="t3" style="margin-left:auto;font-size:12px">${m.active ? "last seen " + ago(m.last_seen_at) : "blocked"}</span>
+      <button class="link" style="font-size:13px" data-pk="${m.id}">New key</button><button class="link" style="font-size:13px" data-pb="${m.id}" data-on="${m.active ? 1 : 0}">${m.active ? "Block" : "Unblock"}</button><button class="link" style="font-size:13px;color:var(--red)" data-pd="${m.id}">Remove</button></div>`).join("")
+      : `<div class="t3" style="font-size:13px">Nobody yet. Add each mentor and teacher, then give them their key.</div>`}</div>
+    <form class="add-row" id="addPerson" style="grid-template-columns:2fr 1fr auto"><input class="f" name="name" placeholder="Full name" required>
+      <select class="f" name="role"><option value="supervisor">Exam mentor</option><option value="teacher">Teacher</option><option value="admin">Admin</option></select><button class="btn">${icon("plus")}Add</button></form>`;
+  const showKey = (m, what) => {
+    $("newKeyBox").innerHTML = `<div class="warnbar" style="margin:0 20px 12px"><span class="dot ok"></span><span>${what} <b>${esc(m.name)}</b>: <span class="mono" id="theKey">${esc(m.key)}</span><br><small class="t3">Copy it now and give it to them privately. It is not shown again.</small></span><span class="sp"></span><button class="btn sm" id="copyKey">Copy</button></div>`;
+    $("copyKey").onclick = () => { navigator.clipboard.writeText(m.key).then(() => toast("Key copied", "Send it to " + m.name + " privately"), () => {}); };
+  };
+  $("addPerson").onsubmit = async ev => {
+    ev.preventDefault(); const f = new FormData(ev.target);
+    try { const m = await api("/members", { json: { name: f.get("name"), role: f.get("role") } }); await loadPeople(); showKey(m, "Key for"); }
+    catch (e) { toast("Not added", e.message, "high"); }
+  };
+  card.querySelectorAll("[data-pk]").forEach(b => b.onclick = async () => {
+    if (!confirm("Make a new key? The old key stops working at once.")) return;
+    try { const m = await api(`/members/${b.dataset.pk}/new-key`, { method: "POST" }); await loadPeople(); showKey(m, "New key for"); } catch (e) { toast("Not done", e.message, "high"); }
+  });
+  card.querySelectorAll("[data-pb]").forEach(b => b.onclick = async () => {
+    try { await api(`/members/${b.dataset.pb}/${b.dataset.on === "1" ? "block" : "unblock"}`, { method: "POST" }); loadPeople(); } catch (e) { toast("Not done", e.message, "high"); }
+  });
+  card.querySelectorAll("[data-pd]").forEach(b => b.onclick = async () => {
+    if (!confirm("Remove this person? Their key stops working.")) return;
+    try { await api(`/members/${b.dataset.pd}`, { method: "DELETE" }); loadPeople(); } catch (e) { toast("Not done", e.message, "high"); }
+  });
+}
+
 /* ------------------------------------------------------------------ boot */
 async function boot() {
-  try { S.role = (await api("/me")).role; }
+  try { const me = await api("/me"); S.role = me.role; S.me = me; if (me.name) localStorage.setItem("px_name", me.name); renderWho(); }
   catch (e) {
-    if (e.status === 401) { const k = prompt("Access key"); if (k) { localStorage.setItem("px_key", k); return boot(); } }
+    if (e.status === 401) return showSignIn(KEY() ? "This key does not work. Check it, or ask the admin for a new one." : "");
     $("main").innerHTML = `<div class="empty"><b>No access</b>${esc(e.message)}</div>`; return;
   }
   $("newExam").hidden = S.role !== "admin"; $("navSettings").hidden = S.role !== "admin";
@@ -418,6 +497,7 @@ function markNav() {
 }
 function soundLabel() { $("soundTxt").textContent = S.sound ? "Sound on serious alerts" : "Sound off"; }
 soundLabel();
+$("signOut").onclick = signOut;
 $("soundBtn").onclick = () => { S.sound = !S.sound; localStorage.setItem("px_sound", S.sound ? "on" : "off"); soundLabel(); if (S.sound) beep(); };
 
 /* ------------------------------------------------------------------ routing */
@@ -1137,7 +1217,9 @@ async function pageSettings() {
       <div class="card" style="grid-column:1/-1"><div class="card-h" style="padding-bottom:8px"><h2>Cameras</h2><span class="sp"></span><button class="link" id="dssBtn">Find DSS cameras</button></div>
         <div class="mini-list">${cams.map(k => `<div><span class="dot ${k.active ? "ok" : ""}"></span><span>${esc(k.name)}</span><span class="mono t3" style="margin-left:auto;font-size:12px">${esc(k.source_masked)}</span><button class="link" style="font-size:13px" data-test="${k.id}">Test</button></div>`).join("") || `<div class="t2">No cameras</div>`}</div>
         <div id="dssList"></div>
-        <form class="add-row" id="addCam" style="grid-template-columns:1fr 2fr auto"><input class="f" name="name" placeholder="Camera name" required><input class="f" name="source" placeholder="rtsp://user:pass@ip:554/… or dss://channel-id" required><button class="btn">${icon("plus")}Add</button></form></div></div>`;
+        <form class="add-row" id="addCam" style="grid-template-columns:1fr 2fr auto"><input class="f" name="name" placeholder="Camera name" required><input class="f" name="source" placeholder="rtsp://user:pass@ip:554/… or dss://channel-id" required><button class="btn">${icon("plus")}Add</button></form></div>
+      <div class="card" style="grid-column:1/-1" id="peopleCard"></div></div>`;
+  loadPeople();
   const reload = () => pageSettings().then(refreshLists);
   document.querySelectorAll("[data-test]").forEach(b => b.onclick = async () => { b.textContent = "Testing"; try { const r = await api(`/cameras/${b.dataset.test}/health`); b.textContent = r.ok === false ? "No picture" : "Works"; toast(r.ok === false ? "The camera did not send a picture" : "The camera works", r.width ? `${r.width}×${r.height}` : (r.error || "")); } catch (err) { b.textContent = "Failed"; toast("Camera test failed", err.message, "high"); } });
   if ($("purgeBtn")) $("purgeBtn").onclick = async () => { try { const r = await api("/admin/purge-evidence", { method: "POST" }); toast("Old evidence deleted", plural(r.removed_files || 0, "file", "files") + " past their keep time"); } catch (err) { toast("Not done", err.message, "high"); } };

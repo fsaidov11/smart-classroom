@@ -30,8 +30,9 @@ PREVIEW_SCOPE_CHECK_S = 5.0
 
 
 @router.get("/me")
-def me(role: str = Depends(current_role)):
-    return {"role": role}
+def me(request: Request, role: str = Depends(current_role)):
+    m = getattr(request.state, "member", None)
+    return {"role": role, "name": m["name"] if m else None, "member_id": m["id"] if m else None}
 
 
 @router.get("/system/status", dependencies=[Depends(require("teacher", "supervisor"))])

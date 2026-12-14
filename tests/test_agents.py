@@ -452,7 +452,7 @@ def test_roles(client, classroom_setup, monkeypatch):
     monkeypatch.setattr(s, "supervisor_key", "s-key")
     T, S = {"X-API-Key": "t-key"}, {"X-API-Key": "s-key"}
     sid = classroom_setup["session"]["id"]
-    assert client.get("/api/me", headers=T).json() == {"role": "teacher"}
+    assert client.get("/api/me", headers=T).json() == {"role": "teacher", "name": None, "member_id": None}
     assert client.get(f"/api/sessions/{sid}/attendance", headers=T).status_code == 200
     assert client.get("/api/courses", headers=T).status_code == 200  # read admin data
     assert client.post("/api/students", headers=T, json={"student_number": "Z", "full_name": "Z"}).status_code == 403
@@ -569,3 +569,25 @@ def test_quick_start_class_without_a_course_makes_a_general_one(client):
     assert r.status_code == 201, r.text
     assert client.get(f"/api/exams/{r.json()['id']}").json()["rules"]["policy"]["exam_type"] == "pc_lab"   # a lab: computer lab exam
     client.app.state.registry.wait(("exam", r.json()["id"]), 10)
+
+
+def test_personal_keys_sign_in_block_and_new_key(client):
+    from app.api.deps import _SEEN
+    admin = {"X-API-Key": "test-key"}
+    r = client.post("/api/members", json={"name": "Mr Mentor", "role": "supervisor"}, headers=admin)
+    assert r.status_code == 201
+    m = r.json(); key = m["key"]
+    assert m["key_hint"] == key[-4:] and len(key) >= 20
+    me = client.get("/api/me", headers={"X-API-Key": key}).json()
+    assert me == {"role": "supervisor", "name": "Mr Mentor", "member_id": m["id"]}
+    assert client.get("/api/members", headers={"X-API-Key": key}).status_code == 403   # mentors don't manage people
+    assert "key" not in client.get("/api/members", headers=admin).json()[0]            # never shown again
+    assert client.post(f"/api/members/{m['id']}/block", headers=admin).json()["active"] is False
+    assert client.get("/api/me", headers={"X-API-Key": key}).status_code == 401
+    client.post(f"/api/members/{m['id']}/unblock", headers=admin)
+    new = client.post(f"/api/members/{m['id']}/new-key", headers=admin).json()["key"]
+    assert client.get("/api/me", headers={"X-API-Key": key}).status_code == 401       # the old key is dead
+    assert client.get("/api/me", headers={"X-API-Key": new}).json()["name"] == "Mr Mentor"
+    assert client.delete(f"/api/members/{m['id']}", headers=admin).status_code == 204
+    assert client.get("/api/me", headers={"X-API-Key": new}).status_code == 401
+    _SEEN.clear()

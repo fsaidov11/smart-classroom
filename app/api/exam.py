@@ -285,12 +285,15 @@ def evidence(alert_id: int, db: Session = Depends(get_db), role: str = Depends(c
 
 
 @router.post("/alerts/{alert_id}/review")
-def review(alert_id: int, body: ReviewIn, db: Session = Depends(get_db), agent: ExamAgent = Depends(get_exam)):
+def review(alert_id: int, body: ReviewIn, request: Request, db: Session = Depends(get_db),
+           agent: ExamAgent = Depends(get_exam)):
     a = db.get(ExamAlert, alert_id)
     if a is None:
         raise HTTPException(404, "alert not found")
+    m = getattr(request.state, "member", None)  # a personal key: the review carries the real person's name
+    reviewer = m["name"] if m else body.reviewer
     try:
-        review_alert(db, a, body.decision, body.reviewer, body.comment)
+        review_alert(db, a, body.decision, reviewer, body.comment)
     except ExamError as e:
         raise HTTPException(422, str(e))
     db.commit()
