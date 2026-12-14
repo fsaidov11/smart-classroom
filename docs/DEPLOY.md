@@ -130,3 +130,20 @@ Then publish it with `cloudflared` as in B (install it as a service: `sudo cloud
 - [ ] One dry run per room: start an exam, walk around, hold a phone, check the clip arrives
 - [ ] Students are told the room is monitored (privacy notice); evidence is deleted after 30 days by default
 - [ ] Backups: `data/` folder nightly (database + photos + evidence)
+
+## Lesson notes (sound from the cameras)
+
+The cameras send sound (G.711, 8 kHz). Lessons record sound only (~20 MB an hour, `data/private/recordings/class_<id>`),
+exams record video with sound. When a lesson ends, the server transcribes it with Whisper large-v3-turbo on this
+computer (about 5 minutes for a 90-minute lesson on the Mac) and writes the notes on the lesson's "Notes & report" tab.
+
+- Speech model on the Mac: put `config.json` and `weights.safetensors` from
+  `https://huggingface.co/mlx-community/whisper-large-v3-turbo` into `models/whisper-large-v3-turbo/` (1.6 GB).
+- Written notes, key ideas, questions and homework: set `SC_ANTHROPIC_API_KEY` in `.env` (or sign in with
+  `ant auth login`). Without it the notes are offline: the most informative sentences and words.
+- Russian and English transcribe well; Tajik is weaker. A microphone closer to the teacher helps most.
+
+## The short link (smartsinf.pages.dev)
+
+`deploy/link/update_link.sh` points https://smartsinf.pages.dev at the current tunnel address (data/tunnel.url) and
+deploys it to Cloudflare Pages. Run it after the tunnel restarts. It needs `wrangler login` once.

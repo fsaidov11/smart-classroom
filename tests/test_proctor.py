@@ -711,3 +711,23 @@ def test_exam_right_after_a_class_starts_when_the_class_ends(client):
     e = client.post(f"/api/schedule/{c['id']}/exam-after?minutes=45", headers=h).json()
     assert e["kind"] == "exam" and e["time"] == "10:20" and e["end_time"] == "11:05" and e["repeat"] == "Mon, Wed"
     assert client.delete(f"/api/schedule/{e['id']}", headers=h).status_code == 204
+
+
+def test_offline_lesson_notes_pick_informative_sentences_and_questions():
+    from app.agents.activity.notes import _drop_repeats, offline_notes, speech_stats
+    segs = [{"start": i * 5.0, "end": i * 5.0 + 4, "text": t} for i, t in enumerate([
+        "Сегодня мы изучаем квадратные уравнения и дискриминант.",
+        "Дискриминант равен b в квадрате минус четыре a c.",
+        "Если дискриминант больше нуля, уравнение имеет два корня.",
+        "Кто может решить уравнение x в квадрате минус пять x плюс шесть?",
+        "Субтитры сделал DimaTorzok",
+        "Спасибо.", "Спасибо.", "Спасибо.", "Спасибо.",
+        "Домашнее задание: решите уравнения из параграфа семь, дискриминант обязательно.",
+    ])]
+    clean = _drop_repeats(segs)
+    assert not any("Субтитры" in s["text"] for s in clean) and sum(s["text"] == "Спасибо." for s in clean) <= 2
+    notes = offline_notes(clean)
+    assert "дискриминант" in notes["topics"]
+    assert any("Кто может решить" in q for q in notes["questions_asked"])
+    st = speech_stats(clean, 60.0)
+    assert st["audio_min"] == 1.0 and 0 < st["speech_share"] <= 1

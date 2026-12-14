@@ -1147,14 +1147,14 @@ function renderLesson() {
   $("main").innerHTML = `<div class="page-head"><div><h1>${esc(sess.title || "Lesson " + sess.id)}</h1><div class="sub">${esc(sum.course.code)} · ${esc(sum.course.name)} · ${esc(sum.classroom)} · ${esc(sum.source)}</div></div><span class="sp"></span>
       <div class="no-print" style="display:flex;gap:16px;align-items:center"><a class="link" href="${media(`/sessions/${sess.id}/attendance.csv`)}">${icon("down")}CSV</a><a class="link" href="${media(`/sessions/${sess.id}/attendance.pdf`)}">${icon("down")}PDF</a>${photoBtn}${action}</div></div>
     <div class="stats" id="lstats"></div>
-    <div class="tabs no-print"><a href="#/lessons/${sess.id}/attendance" aria-current="${tab === "attendance" ? "page" : "false"}">Attendance${pend ? ` <span class="n">${pend}</span>` : ""}</a><a href="#/lessons/${sess.id}/activity" aria-current="${tab === "activity" ? "page" : "false"}">Activity</a></div>
+    <div class="tabs no-print"><a href="#/lessons/${sess.id}/attendance" aria-current="${tab === "attendance" ? "page" : "false"}">Attendance${pend ? ` <span class="n">${pend}</span>` : ""}</a><a href="#/lessons/${sess.id}/activity" aria-current="${tab === "activity" ? "page" : "false"}">Activity</a><a href="#/lessons/${sess.id}/notes" aria-current="${tab === "notes" ? "page" : "false"}">Notes &amp; report</a></div>
     <div id="pane"></div>`;
   renderLessonStats();
   if ($("lPhoto")) $("lPhoto").onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append("image", f); toast("Checking the photo", "Finding faces"); try { const r = await api(`/sessions/${sess.id}/attendance/photo`, { body: fd }); toast("Photo checked", `${r.faces} faces, ${r.newly_present} newly present${r.sent_to_review ? `, ${r.sent_to_review} to check` : ""}`); openLesson(sess.id, "attendance"); } catch (err) { toast("Photo not used", err.message, "high"); } };
   if ($("lStart")) $("lStart").onclick = async () => { try { await api(`/sessions/${sess.id}/attendance/start`, { json: {} }); openLesson(sess.id, "attendance"); } catch (e) { toast("Could not start", e.message, "high"); } };
   if ($("lStop")) $("lStop").onclick = async () => { try { await api(`/sessions/${sess.id}/attendance/stop`, { method: "POST" }); openLesson(sess.id, "attendance"); } catch (e) { toast("Could not stop", e.message, "high"); } };
   if ($("lFinal")) $("lFinal").onclick = async () => { if (!confirm("Finalize? Students not recognised are marked absent and the list is locked.")) return; try { await api(`/sessions/${sess.id}/finalize`, { json: { mark_unrecognized_absent: true } }); openLesson(sess.id, "attendance"); toast("Attendance finalized", "CSV and PDF are ready"); } catch (e) { toast("Could not finalize", e.message, "high"); } };
-  (tab === "activity" ? paneActivity : paneAttendance)();
+  (tab === "activity" ? paneActivity : tab === "notes" ? paneNotes : paneAttendance)();
   $("pane").classList.add("enter"); setTimeout(() => $("pane") && $("pane").classList.remove("enter"), 400);
 }
 function renderLessonStats() {
@@ -1196,6 +1196,40 @@ function renderChecks() {
   const res = async (id, confirm) => { try { await api(`/reviews/${id}/resolve`, { json: { confirm, add_reference: confirm && !!document.querySelector(`[data-keep="${id}"]`)?.checked } }); LS_.revs = await api(`/sessions/${LS_.sess.id}/reviews`).catch(() => []); LS_.sum = await api(`/sessions/${LS_.sess.id}/attendance`); renderLessonStats(); renderRoster(); renderChecks(); if (!LS_.revs.length && LS_.sess.status === "reviewing") renderLesson(); } catch (e) { toast("Not saved", e.message, "high"); } };
   el.querySelectorAll("[data-yes]").forEach(b => b.onclick = () => res(+b.dataset.yes, true));
   el.querySelectorAll("[data-no]").forEach(b => b.onclick = () => res(+b.dataset.no, false));
+}
+let notesTimer = null;
+async function paneNotes() {
+  clearTimeout(notesTimer);
+  const id = LS_.sess.id;
+  const r = await api(`/sessions/${id}/report`);
+  if (!LS_.sess || LS_.sess.id !== id || !$("pane")) return;
+  const busy = ["queued", "transcribing", "writing notes"].includes(r.notes_status);
+  const mm = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const list = (title, items) => items && items.length ? `<h3 style="font-size:14px;font-weight:500;margin:16px 0 6px">${title}</h3><ul style="margin:0;padding-left:20px;line-height:1.6">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  const a = r.attendance, b = r.behaviour, sp = r.speech, n = r.notes;
+  const stat = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  $("pane").innerHTML = `<div class="stats" style="margin-bottom:20px">
+      ${stat(a.enrolled ? `${a.present}<small> of ${a.enrolled}</small>` : "–", "Present")}
+      ${stat(b.average != null ? `${b.average}<small> / 100</small>` : "–", "Average behaviour")}
+      ${stat(b.rated ? `${b.good}<small> good</small>` : "–", b.rated ? `${b.fair} fair, ${b.needs_attention} need attention` : "Behaviour ratings")}
+      ${stat(sp ? `${sp.speech_min}<small> min</small>` : "–", sp ? `Speech in ${sp.audio_min} min of sound` : "Teacher speech")}</div>
+    <div class="card"><div class="card-h" style="padding-bottom:8px"><h2>Lesson notes</h2><span class="sp"></span>
+      <span class="t3" style="font-size:12px">${busy ? `<span class="rec">${esc(r.notes_status)}</span>` : r.notes_engine ? (r.notes_engine === "offline" ? "Offline notes" : r.notes_engine === "none" ? "" : "Written by Claude") + (r.language ? " · " + esc(r.language) : "") : ""}</span>
+      <select class="mini" id="nLang" style="height:30px;margin-left:12px;border-radius:8px;border:1px solid var(--line-2);background:var(--side);color:var(--t1)" aria-label="Lesson language"><option value="auto">Language: auto</option><option value="tg">Тоҷикӣ</option><option value="ru">Русский</option><option value="en">English</option></select>
+      <button class="btn sm" id="nMake" style="margin-left:8px"${busy ? " disabled" : ""}>${r.notes_status === "none" ? "Make notes" : "Make again"}</button></div>
+      <div style="padding:0 20px 20px">
+      ${r.notes_error ? `<p class="t3" style="font-size:13px;margin:0 0 8px">${esc(r.notes_error)}</p>` : ""}
+      ${n ? `${n.summary ? `<p style="margin:0;line-height:1.6">${esc(n.summary)}</p>` : ""}
+        ${n.topics && n.topics.length ? `<p class="t3" style="font-size:13px;margin:10px 0 0">Topics: ${n.topics.map(esc).join(" · ")}</p>` : ""}
+        ${list("Key ideas", n.key_ideas)}${list("Teacher notes", n.teacher_notes)}${list("Questions asked", n.questions_asked)}
+        ${n.homework ? `<h3 style="font-size:14px;font-weight:500;margin:16px 0 6px">Homework</h3><p style="margin:0">${esc(n.homework)}</p>` : ""}`
+        : `<p class="t3" style="font-size:13px;margin:0">${busy ? "Listening to the lesson and writing the notes. A 90-minute lesson takes about 5 minutes." : r.audio.length ? "The lesson's sound is recorded. Press Make notes." : "Notes are made from the lesson's sound. Lessons started from now on record it from the camera's microphone; a lesson with a video file can use that file's sound."}</p>`}
+      </div></div>
+    ${b.lowest && b.lowest.length ? `<div class="card" style="margin-top:20px"><div class="card-h" style="padding-bottom:8px"><h2>Students to look at</h2></div><div class="mini-list">${b.lowest.map(x => `<div><span class="dot ${({ "good": "ok", "fair": "watch", "needs attention": "high" })[x.level] || ""}"></span><span>${esc(x.name)}</span><span class="t3" style="margin-left:auto;font-size:12px">${x.score} · ${esc(x.level)}</span></div>`).join("")}</div></div>` : ""}
+    ${r.transcript.length ? `<details class="card" style="margin-top:20px;padding:16px 20px"><summary class="t2" style="cursor:pointer">Full transcript · ${r.transcript.length} lines</summary><div style="margin-top:12px;line-height:1.6;font-size:14px">${r.transcript.map(t => `<div><span class="mono t3" style="font-size:12px;margin-right:10px">${mm(t.start)}</span>${esc(t.text)}</div>`).join("")}</div></details>` : ""}
+    ${r.audio.length ? `<p class="t3 no-print" style="font-size:12px;margin-top:12px">Sound: ${r.audio.map(f => `<a class="link" href="${media(`/sessions/${id}/audio/${f}`)}" download>${esc(f)}</a>`).join(" · ")}</p>` : ""}`;
+  $("nMake").onclick = async () => { try { await api(`/sessions/${id}/notes`, { json: { language: $("nLang").value } }); toast("Making the notes", "It takes a few minutes", "info"); paneNotes(); } catch (e) { toast("Could not start", e.message, "high"); } };
+  if (busy) notesTimer = setTimeout(() => { if (LS_.tab === "notes") paneNotes(); }, 4000);
 }
 async function paneActivity() {
   const id = LS_.sess.id;

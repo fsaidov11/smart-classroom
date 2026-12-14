@@ -402,3 +402,20 @@ class ScheduleItem(Base):
     last_run_date: Mapped[str | None] = mapped_column(String(10))  # yyyy-mm-dd of the last start
     last_result: Mapped[str | None] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LessonNotes(Base):
+    """Transcript and notes made from a lesson's sound (app/agents/activity/notes.py)."""
+    __tablename__ = "lesson_notes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("class_sessions.id", ondelete="CASCADE"), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued | transcribing | writing notes | done | failed
+    language: Mapped[str] = mapped_column(String(8), default="auto")  # asked for
+    detected_language: Mapped[str | None] = mapped_column(String(8))
+    engine: Mapped[str | None] = mapped_column(String(40))  # claude-opus-5-5 | offline | none
+    transcript: Mapped[str | None] = mapped_column(Text)  # JSON [{start, end, text}]
+    stats: Mapped[str | None] = mapped_column(Text)  # JSON speech minutes etc.
+    notes: Mapped[str | None] = mapped_column(Text)  # JSON summary, key ideas, notes, questions, homework, topics
+    error: Mapped[str | None] = mapped_column(String(500))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

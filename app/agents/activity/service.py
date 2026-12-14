@@ -86,6 +86,8 @@ class ActivityAgent:
                   source=label, annotated_video=annotated_video)
             db.commit()
             run_id, cam_source, video_out = run.id, source_str, run.annotated_video_path
+            record_audio = (s.class_record_audio and not cs.video_path
+                            and source_str.strip().lower().startswith(("dss://", "rtsp://", "rtsps://")))
             clock = cs.recording_started_at if cs.video_path else None
         finally:
             db.close()
@@ -114,7 +116,19 @@ class ActivityAgent:
             done = agg.add(obs)
             self._save(run_id, session_id, done, samples=1, ratings=rater.results(book) if done is not None else None)
 
+        audio_rec = None
+        if record_audio:  # the lesson's sound, for its notes (app/agents/activity/notes.py)
+            from app.proctor.recording import ExamRecorder
+            audio_rec = ExamRecorder(session_id, cam_source, kind="class", audio_only=True,
+                                     min_free_gb=s.exam_recording_min_free_gb).start()
+
         def finish(error, stopped):
+            if audio_rec is not None:
+                audio_rec.stop()
+                if s.class_auto_notes:
+                    from app.agents.activity.notes import WORKER, lesson_audio_files
+                    if lesson_audio_files(session_id):
+                        WORKER.submit(session_id)
             self._save(run_id, session_id, agg.flush(), samples=0, ratings=rater.results(book))
             self.raters.pop(session_id, None)
             if writer is not None:

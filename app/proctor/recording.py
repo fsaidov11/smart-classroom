@@ -4,7 +4,7 @@ for future updates such as training the phone detector on DII footage.
 ffmpeg copies the main stream into 10-minute pieces under data/private/recordings/exam_<id>/. The pieces are
 fragmented MP4, so a piece cut short by a crash or a power loss still plays. If the camera drops, the recorder
 asks DSS for a fresh address (its tokens are single-use) and starts a new piece. It stops when the disk gets low.
-Video only: no sound is recorded.
+Sound is kept (AAC); a lesson records sound only, for its notes.
 """
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ def recordings_dir() -> Path:
     return get_settings().private_dir / "recordings"
 
 
-def exam_dir(exam_id: int) -> Path:
-    return recordings_dir() / f"exam_{exam_id}"
+def exam_dir(exam_id: int, kind: str = "exam") -> Path:
+    return recordings_dir() / f"{kind}_{exam_id}"
 
 
 def free_gb(path: Path) -> float:
@@ -49,9 +49,12 @@ def _stream_url(source: str) -> str | None:
 
 
 class ExamRecorder:
-    def __init__(self, exam_id: int, source: str, *, min_free_gb: float = 10.0, ffmpeg: str = "ffmpeg") -> None:
+    def __init__(self, exam_id: int, source: str, *, min_free_gb: float = 10.0, ffmpeg: str = "ffmpeg",
+                 kind: str = "exam", audio_only: bool = False) -> None:
+        """kind "exam": video + sound; kind "class" with audio_only: sound only (~20 MB an hour), for the notes."""
         self.exam_id, self.source, self.min_free_gb, self.ffmpeg = exam_id, source, min_free_gb, ffmpeg
-        self.out = exam_dir(exam_id)
+        self.kind, self.audio_only = kind, audio_only
+        self.out = exam_dir(exam_id, kind)
         self._stop = threading.Event()
         self._proc: subprocess.Popen | None = None
         self.last_error: str | None = None
@@ -65,12 +68,15 @@ class ExamRecorder:
     def _cmd(self, url: str) -> list[str]:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         rtsp = ["-rtsp_transport", "tcp"] if url.lower().startswith(("rtsp://", "rtsps://")) else []
+        # the cameras send G.711 sound at 8 kHz, which MP4 cannot hold: it becomes AAC (cheap); video is copied
+        streams = (["-map", "0:a:0", "-vn"] if self.audio_only else ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy"])
+        ext = "m4a" if self.audio_only else "mp4"
         return [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                *rtsp, "-i", url, "-map", "0:v:0", "-c", "copy",
+                *rtsp, "-i", url, *streams, "-c:a", "aac", "-b:a", "48k", "-ar", "16000",
                 "-f", "segment", "-segment_time", str(SEGMENT_S), "-reset_timestamps", "1",
                 "-segment_format", "mp4",
                 "-segment_format_options", "movflags=+frag_keyframe+empty_moov+default_base_moof",
-                str(self.out / f"exam_{self.exam_id}_{stamp}_%03d.mp4")]
+                str(self.out / f"{self.kind}_{self.exam_id}_{stamp}_%03d.{ext}")]
 
     def _run(self) -> None:
         backoff = 2.0
@@ -129,12 +135,12 @@ class ExamRecorder:
         self._thread.join(timeout=20)
 
 
-def list_recordings(exam_id: int) -> list[dict]:
-    d = exam_dir(exam_id)
+def list_recordings(exam_id: int, kind: str = "exam") -> list[dict]:
+    d = exam_dir(exam_id, kind)
     if not d.exists():
         return []
     out = []
-    for f in sorted(d.glob("*.mp4")):
+    for f in sorted([*d.glob("*.mp4"), *d.glob("*.m4a")]):
         st = f.stat()
         if st.st_size < 1024:
             continue
@@ -150,7 +156,7 @@ def purge_old_recordings(keep_days: int) -> int:
         return 0
     cutoff = time.time() - keep_days * 86400
     n = 0
-    for d in root.glob("exam_*"):
+    for d in [*root.glob("exam_*"), *root.glob("class_*")]:
         files = list(d.glob("*"))
         newest = max((f.stat().st_mtime for f in files), default=d.stat().st_mtime)
         if newest < cutoff:

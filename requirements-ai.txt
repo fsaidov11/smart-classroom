@@ -12,3 +12,10 @@ onnxruntime>=1.17       # CPU. NVIDIA GPU: use onnxruntime-gpu instead and set S
 # Model files (~620 MB) go into ./models/owlv2 (from huggingface.co/google/owlv2-base-patch16-ensemble).
 torch>=2.6
 transformers>=4.45
+
+# Lesson notes from the classroom microphone: Whisper large-v3-turbo transcribes on this computer.
+# Mac (Apple silicon): mlx-whisper, model folder ./models/whisper-large-v3-turbo (mlx-community/whisper-large-v3-turbo).
+# NVIDIA server: faster-whisper instead (downloads its model itself).
+mlx-whisper>=0.4; sys_platform == "darwin"
+# Written notes and key ideas: Claude, only when a key (SC_ANTHROPIC_API_KEY) or an `ant auth login` sign-in exists.
+anthropic>=1.0

@@ -102,6 +102,11 @@ class Settings(BaseSettings):
     # ready in about a second instead of ~9 s (measured on the Mac). Tests switch it off.
     preload_models: bool = True
     run_scheduler: bool = True  # start scheduled exams and classes on time
+    # Lessons: record the camera's sound and make notes after the lesson (transcript on this computer; written
+    # notes with Claude when a key is set here or an `ant auth login` sign-in exists, else offline notes)
+    class_record_audio: bool = True
+    class_auto_notes: bool = True
+    anthropic_api_key: str = ''
     # Full exam recording (camera stream copied as it is, for review and future training), per exam switch.
     exam_record_video: bool = True
     exam_recording_keep_days: int = 90

@@ -21,6 +21,7 @@ os.environ["SC_POSE_BACKEND"] = "none"
 os.environ["SC_PRELOAD_MODELS"] = "false"  # no real models in tests
 os.environ["SC_EXAM_RECORD_VIDEO"] = "false"  # recorder has its own test
 os.environ["SC_RUN_SCHEDULER"] = "false"  # tests call tick() themselves
+os.environ["SC_CLASS_RECORD_AUDIO"] = "false"
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402

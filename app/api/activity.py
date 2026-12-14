@@ -58,3 +58,42 @@ def run_video(session_id: int, run_id: int, db: Session = Depends(get_db)):
             or not Path(run.annotated_video_path).exists():
         raise HTTPException(404, "no annotated video for this run")
     return FileResponse(run.annotated_video_path, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+class NotesIn(BaseModel):
+    language: str = Field("auto", pattern="^(auto|tg|ru|en|uz)$")
+
+
+@router.get("/sessions/{session_id}/report")
+def lesson_report(session_id: int, db: Session = Depends(get_db)):
+    """Attendance, behaviour ratings, how long the teacher spoke, and the lesson notes."""
+    from app.agents.activity.notes import lesson_report as build
+    from app.models import ClassSession
+    if db.get(ClassSession, session_id) is None:
+        raise HTTPException(404, "session not found")
+    return build(db, session_id)
+
+
+@router.post("/sessions/{session_id}/notes", status_code=202)
+def make_notes(session_id: int, body: NotesIn | None = None, db: Session = Depends(get_db)):
+    """(Re)make the notes from the lesson's recorded sound, or from its video file."""
+    from app.agents.activity.notes import WORKER, lesson_audio_files
+    from app.models import ClassSession
+    cs = db.get(ClassSession, session_id)
+    if cs is None:
+        raise HTTPException(404, "session not found")
+    if not lesson_audio_files(session_id) and not (cs.video_path and Path(cs.video_path).exists()):
+        raise HTTPException(409, "no sound was recorded for this lesson")
+    WORKER.submit(session_id, (body or NotesIn()).language)
+    return {"queued": True}
+
+
+@router.get("/sessions/{session_id}/audio/{name}")
+def lesson_audio(session_id: int, name: str):
+    from app.proctor.recording import exam_dir
+    if "/" in name or "\\" in name or ".." in name or not name.endswith(".m4a"):
+        raise HTTPException(404, "not found")
+    path = exam_dir(session_id, "class") / name
+    if not path.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type="audio/mp4", filename=name)
