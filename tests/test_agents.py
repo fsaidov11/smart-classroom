@@ -293,6 +293,10 @@ def test_exam_api_flow(client, classroom_setup):
     assert rep["status"] == "ended" and rep["alerts_total"] == 2 and rep["unreviewed"] == 1
     assert "not a finding" in rep["note"]
     assert "calculator" in client.get(f"/api/exams/{ex['id']}/report.csv").text
+    from app.db import new_session
+    from app.reports.pdf import exam_report_html
+    page = exam_report_html(new_session(), ex["id"])  # the PDF's page: figures, verdict, pending count
+    assert "Exam report" in page and "Events raised" in page and "still wait for the mentor" in page
     assert client.post(f"/api/exams/{ex['id']}/monitor/start").status_code == 409  # ended
 
 

@@ -49,6 +49,19 @@
   label.fl { display: grid; gap: 8px; color: var(--t2); font-size: 13px; }
   .kc { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; font: 500 11px/1 var(--mono); color: var(--t2); }
   .warnbar .sp { flex: 1; }
+  .g-jump { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 20px; }
+  .g-jump a { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--t2); text-decoration: none; font-size: 13px; }
+  .g-jump a:hover { color: var(--t1); background: var(--hover); }
+  .g-sec { margin-bottom: 20px; scroll-margin-top: 16px; }
+  .g-body { padding: 4px 20px 20px; display: grid; gap: 14px; }
+  .g-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .g-step { display: flex; gap: 12px; align-items: flex-start; background: var(--raised); border-radius: 12px; padding: 16px; }
+  .g-step p { margin: 4px 0 0; color: var(--t2); font-size: 14px; line-height: 1.55; }
+  .g-n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #0e0e10; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; }
+  .g-item { display: grid; grid-template-columns: 140px 1fr; gap: 16px; font-size: 14px; line-height: 1.55; }
+  .g-item b { font-weight: 500; } .g-item span { color: var(--t2); } .g-item span b, .g-step b { color: var(--t1); }
+  .g-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 32px; } .g-grid .g-item { grid-template-columns: 110px 1fr; }
+  @media (max-width: 800px) { .g-steps, .g-grid { grid-template-columns: 1fr; } .g-item, .g-grid .g-item { grid-template-columns: 1fr; gap: 2px; } }
   #signin { position: fixed; inset: 0; z-index: 50; background: var(--bg, #0e0e10); display: flex; align-items: center; justify-content: center; padding: 24px; }
   .signin-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; background: var(--side, #151517); border: 1px solid var(--line-2, #2a2a2e); border-radius: 16px; padding: 32px; }
   .signin-card h1 { margin: 0; font-size: 24px; font-weight: 500; }
@@ -307,7 +320,26 @@
   @keyframes slide { from { opacity: 0; transform: translateX(24px); } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   @media (max-width: 1100px) { .live, .review, .crit { grid-template-columns: 1fr; } .kv { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 800px) { .shell { grid-template-columns: 1fr; } aside { position: static; height: auto; } main { padding: 24px 16px 48px; } .rooms { grid-template-columns: 1fr; } .stats { flex-wrap: wrap; } }
+  @media (max-width: 800px) { .shell { grid-template-columns: 1fr; } main { padding: 20px 16px 48px; } .rooms { grid-template-columns: 1fr; } .stats { flex-wrap: wrap; }
+    aside { position: sticky; top: 0; z-index: 30; height: auto; padding: 10px 12px 8px; border-right: none; border-bottom: 1px solid var(--line); }
+    aside nav { display: flex; gap: 4px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
+    aside .nav { flex: none; height: 32px; padding: 0 10px; } aside .nav .n { display: none; }
+    aside .sec, aside .exams, #newExam, aside .side-foot { display: none; }
+    .page-head { flex-wrap: wrap; gap: 12px; } .clock { display: none; }
+    /* phones: one column, numbers in a tidy 2-column grid, wide tables scroll inside their card */
+    .lesson-grid, .set-grid, .students-tab, .live, .review { grid-template-columns: minmax(0, 1fr) !important; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; }
+    .stat { padding: 12px 8px 12px 0; margin-right: 0; border-right: none; border-bottom: 1px solid var(--line); }
+    .stat .v { font-size: 24px; line-height: 28px; }
+    .kv { grid-template-columns: 1fr 1fr; }
+    .card { min-width: 0; } main table { display: block; overflow-x: auto; white-space: nowrap; max-width: 100%; }
+    .logrow { grid-template-columns: 56px minmax(0, 1fr); padding: 10px 16px; } .logrow > :nth-child(n+3) { grid-column: 2; }
+    .warnbar { flex-wrap: wrap; } .warnbar .sp { flex-basis: 100%; height: 0; }
+    .tabs { overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+    .card-h { flex-wrap: wrap; row-gap: 8px; height: auto; min-height: 48px; } .card-h .no-print { flex-wrap: wrap; }
+    .mini-list > div { flex-wrap: wrap; row-gap: 4px; } .mini-list > div > span { min-width: 0; overflow-wrap: anywhere; }
+    .doc { padding: 20px !important; } .doc .page-head, .doc-head { flex-direction: column; align-items: flex-start; }
+    dialog { width: calc(100vw - 24px) !important; max-width: none !important; } }
 .qs{display:flex;gap:8px}.room.cls{cursor:pointer;outline:1px solid var(--line,rgba(127,127,127,.25))}
 </style>
 <style media="print">
@@ -327,6 +359,8 @@
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
   <symbol id="i-cog" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 1-1h11l-2 4 2 4H5"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3"/></symbol>
 </svg>
@@ -336,11 +370,12 @@
     <div class="brand"><svg class="i" style="stroke-width:1.75"><use href="#i-mark"/></svg>Smart Classroom</div>
     <nav>
       <a class="nav" href="#/rooms" data-nav="rooms"><svg class="i"><use href="#i-cam"/></svg>Rooms<span class="n" id="nRooms"></span></a>
-      <a class="nav" href="#/lessons" data-nav="lessons"><svg class="i"><use href="#i-book"/></svg>Lessons</a>
+      <a class="nav" href="#/lessons" data-nav="lessons"><svg class="i"><use href="#i-book"/></svg>Classes</a>
       <a class="nav" href="#/students" data-nav="students"><svg class="i"><use href="#i-users"/></svg>Students</a>
-      <a class="nav" href="#/schedule" data-nav="schedule"><svg class="i"><use href="#i-book"/></svg>Schedule</a>
+      <a class="nav" href="#/schedule" data-nav="schedule"><svg class="i"><use href="#i-cal"/></svg>Schedule</a>
       <a class="nav" href="#/criteria" data-nav="criteria"><svg class="i"><use href="#i-list"/></svg>Criteria</a>
       <a class="nav" href="#/settings" data-nav="settings" id="navSettings"><svg class="i"><use href="#i-cog"/></svg>Settings</a>
+      <a class="nav" href="#/guide" data-nav="guide"><svg class="i"><use href="#i-help"/></svg>Guide</a>
     </nav>
     <div class="sec">Exams</div>
     <div class="exams" id="examNav"></div>
@@ -514,7 +549,53 @@ function route() {
   if (page === "settings") return pageSettings();
   if (page === "criteria") return pageCriteria();
   if (page === "schedule") return pageSchedule();
+  if (page === "guide") return pageGuide();
   return pageRooms();
+}
+
+/* ------------------------------------------------------------------ guide */
+function pageGuide() {
+  localStorage.setItem("px_guide_seen", "1");
+  const step = (n, title, text) => `<div class="g-step"><span class="g-n">${n}</span><div><b>${title}</b><p>${text}</p></div></div>`;
+  const sec = (id, title, sub, body) => `<section class="card g-sec" id="g-${id}"><div class="card-h" style="padding-bottom:4px"><h2>${title}</h2><span class="sp"></span><span class="t3" style="font-size:12px">${sub}</span></div><div class="g-body">${body}</div></section>`;
+  const item = (title, text) => `<div class="g-item"><b>${title}</b><span>${text}</span></div>`;
+  $("main").innerHTML = `<div class="page-head"><div><h1>Guide</h1><div class="sub">How to use Smart Classroom: 2 minutes for mentors, teachers and admins</div></div></div>
+    <div class="g-jump no-print"><a href="#/guide" data-g="start">Quick start</a><a href="#/guide" data-g="exam">Exams</a><a href="#/guide" data-g="signals">What is raised</a><a href="#/guide" data-g="class">Classes</a><a href="#/guide" data-g="admin">Admins</a><a href="#/guide" data-g="know">Good to know</a></div>
+    ${sec("start", "Quick start", "everyone", `<div class="g-steps">
+      ${step(1, "Open the app", "Go to <b>${esc(location.host)}</b> on a laptop or phone. The Rooms page shows every room's camera.")}
+      ${step(2, "Start", "On your room press <b>Start exam</b> (cheating check) or <b>Start class</b> (behaviour ratings and notes). It starts at once.")}
+      ${step(3, "End", "Press <b>End exam</b> on the exam's page, or let it end by itself at its planned time. A yellow bar warns 10 minutes before, and when the room has been empty for 5 minutes.")}</div>`)}
+    ${sec("exam", "Running an exam", "exam mentors", `
+      ${item("Before", "Start it from the room (or it starts by itself from the Schedule). Press <b>Mark the mentor area</b> under the camera picture and draw where you stand or sit: you are never tracked there.")}
+      ${item("Check-in", "An exam made with <b>New exam</b> first checks students by face. Ask them to look at the camera; press <b>Verify by hand</b> for anyone the camera misses, then <b>Start the exam</b>.")}
+      ${item("Live", "Green box = fine, amber = worth a look, red = serious. <b>Most suspicious first</b> lists who to watch. A sound plays on serious events.")}
+      ${item("Review", "Each event has a short video clip. Press <b>C</b> to confirm, <b>D</b> to dismiss, <b>↓</b> for the next one. The system raises signals; you decide.")}
+      ${item("After", "The <b>Report</b> tab ranks students, lists confirmed events, and prints or exports to CSV. The whole exam is recorded with sound and can be downloaded from the report for 90 days.")}`)}
+    ${sec("signals", "What is raised in an exam", "edit on the Criteria page", `<div class="g-grid">
+      ${item("Red flag", "Photographing the paper or screen with a phone; both hands held up like taking a photo.")}
+      ${item("Phone", "A phone in the hands, on the desk or in the lap (also when lying flat under a bowed head).")}
+      ${item("Talking", "Two neighbours turned to each other, or the mouth moving while turned to a neighbour.")}
+      ${item("Standing up", "A student who was seated stands for 3 s or more.")}
+      ${item("Head down", "Head far down and still for 10 s; a hand held on the face; a face kept hidden.")}
+      ${item("Hands", "Both hands under the desk, or one hand hidden below the desk for 20 s.")}
+      ${item("Looking", "At a neighbour's work, behind, many glances to one side, leaning towards a neighbour.")}
+      ${item("Other", "A laptop or notes (by exam type), someone not on the student list, leaving the seat.")}</div>
+      <p class="t3" style="font-size:13px;margin:12px 0 0">Every event is a signal to check, never proof. A thinking student can look like a suspicious one: watch the clip before confirming.</p>`)}
+    ${sec("class", "Running a class", "teachers", `
+      ${item("Start", "Press <b>Start class</b> on the room, or plan it on the Schedule (once or every week).")}
+      ${item("During", "Each student gets a behaviour rating from what the camera sees: facing the front, phone, head on the desk, talking, raised hands. Writing and standing at the board never count against anyone.")}
+      ${item("After", "Open the class under <b>Classes</b>, tab <b>Notes &amp; report</b>: attendance, ratings, how long the teacher spoke, the notes (summary, key ideas, questions, homework) and the full transcript. Notes appear a few minutes after the class ends.")}
+      ${item("Language", "Notes understand Russian and English best; Tajik is weaker. Choose the class's language and press <b>Make again</b> if the first try was wrong.")}`)}
+    ${sec("admin", "For admins", "settings", `
+      ${item("Schedule", "Plan exams and classes per room, once or on weekdays. Tick <b>Add an exam right after this class</b> to start an exam the minute the class ends.")}
+      ${item("Students", "Add students and their photos (Import photos): with photos, people are named instead of \"Unknown\".")}
+      ${item("Criteria", "Choose what is allowed in a paper exam and in a computer lab exam.")}
+      ${item("Settings", "Rooms, cameras, and <b>People and access keys</b>: give each mentor their own key when access keys are switched on.")}`)}
+    ${sec("know", "Good to know", "", `
+      ${item("The computer", "Smart Classroom runs on one Mac at DII. It must be on, awake and online during exams and classes; the link stays the same.")}
+      ${item("Privacy", "Exams are recorded with video and sound, classes with sound. Tell students at the start. Recordings are deleted after 90 days.")}
+      ${item("Help", "If a camera shows \"did not answer\" or the page says offline, check the Mac and its internet first.")}`)}`;
+  document.querySelectorAll("[data-g]").forEach(a => a.onclick = ev => { ev.preventDefault(); $("g-" + a.dataset.g).scrollIntoView({ behavior: "smooth", block: "start" }); });
 }
 
 /* ------------------------------------------------------------------ schedule */
@@ -564,6 +645,7 @@ function pageRooms() {
   const live = S.rooms.filter(r => r.exam).length;
   $("main").innerHTML = `<div class="page-head"><div><h1>Rooms</h1><div class="sub">${plural(S.rooms.length, "room", "rooms")} with cameras · ${live ? plural(live, "exam", "exams") + " running" : "no exam running"}</div></div><span class="sp"></span>
       <div class="clock"><div class="tc" id="clock"></div><div id="today"></div></div></div>
+    ${localStorage.getItem("px_guide_seen") ? "" : `<div class="warnbar" style="margin:0 0 16px;background:rgba(138,180,255,.08);border-color:rgba(138,180,255,.3)"><span class="dot info"></span><span><b style="font-weight:500">New here?</b> Press <b style="font-weight:500">Start exam</b> or <b style="font-weight:500">Start class</b> on your room. It runs by itself; end it from its page. The 2-minute guide explains the rest.</span><span class="sp"></span><a class="btn sm" href="#/guide">Open the guide</a><button class="link" id="guideHide" style="font-size:13px">Hide</button></div>`}
     <div class="rooms">${S.rooms.map(r => `<div class="card room ${r.exam ? "go" : r.lesson ? "cls" : ""}" data-room="${r.id}">
       <div class="pic">${r.camera ? `<span class="msg">Connecting to the camera</span><img alt="Camera picture of ${esc(r.name)}" data-still="${r.id}" style="opacity:0"><span class="age" data-age="${r.id}" hidden></span><span class="count" data-count="${r.id}" ${r.people == null ? "hidden" : ""}>${r.people == null ? "" : plural(r.people, "person", "people") + " in view"}</span>` : `<span>No camera in this room</span>`}
         ${r.exam ? `<span class="tag"><span class="rec">REC</span>${esc(r.exam.code)}</span>` : ""}</div>
@@ -583,12 +665,17 @@ function pageRooms() {
   const ages = () => document.querySelectorAll("[data-age]").forEach(el => { const t = stamp[el.dataset.age]; if (!t) return; el.hidden = false; el.textContent = `${Math.round((Date.now() - t) / 1000)} s ago`; });
   const clock = () => { const d = new Date(); if (!$("clock")) return; $("clock").textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }); $("today").textContent = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }); };
   clock(); load(); let tick = 0; stillTimer = setInterval(() => { clock(); ages(); if (++tick % 60 === 0) load(); }, 1000);
+  if ($("guideHide")) $("guideHide").onclick = () => { localStorage.setItem("px_guide_seen", "1"); pageRooms(); };
 }
 
 /* ------------------------------------------------------------------ exam */
 async function openExam(id, tab) {
   if (!S.exam || S.exam.id !== id) {
     try { S.exam = await api(`/exams/${id}`); } catch { location.hash = "#/rooms"; return; }
+    if (tab === "live" && !S.exam.running && S.exam.status === "ended") {  // nothing live to watch: open the work left
+      const left = await api(`/exams/${id}/alerts?status=pending`).catch(() => []);
+      history.replaceState(null, "", `#/exam/${id}/${left.length ? "review" : "report"}`); tab = left.length ? "review" : "report";
+    }
     S.sel = null; S.parts = null;
     [S.alerts, S.state] = await Promise.all([api(`/exams/${id}/alerts`), api(`/exams/${id}/state`).catch(() => null)]);
     if (S.state && !S.state.samples && !S.exam.running) S.state = null;
@@ -957,7 +1044,7 @@ async function paneReport() {
   const flagged = people.filter(p => evsOf(p).length), ci = S.state && S.state.checkin;
   $("pane").innerHTML = `<div class="card doc">
     <div style="display:flex;align-items:flex-start;gap:16px"><div><h2>${esc(ex.exam_code)} report</h2><div class="t2">${esc(roomName(ex.classroom_id))} · ${examType(ex)} · Mentor ${esc(ex.supervisor_name)}</div></div><span style="flex:1"></span>
-      <div class="no-print" style="display:flex;gap:16px"><a class="link" href="${media(`/exams/${ex.id}/report.csv`)}">${icon("down")}CSV</a><button class="link" onclick="window.print()">${icon("print")}Print or save PDF</button></div></div>
+      <div class="no-print" style="display:flex;gap:16px"><a class="btn sm primary" href="${media(`/exams/${ex.id}/report.pdf`)}">${icon("down")}PDF report</a><a class="link" href="${media(`/exams/${ex.id}/report.csv`)}">${icon("down")}CSV</a></div></div>
     ${S.alerts.some(a => isFlag(a) && a.status !== "false_positive" && a.status !== "dismissed") ? `<p style="margin:16px 0 0;display:flex;gap:12px;align-items:center">${FLAG}<span>${plural(S.alerts.filter(a => isFlag(a) && a.status !== "false_positive" && a.status !== "dismissed").length, "photo of the exam was", "photos of the exam were")} taken: a clear sign of intent to copy. See the clips below</span></p>` : ""}
     <p class="lede">${plural(people.length, "person was", "people were")} watched${rep.samples ? ` over ${rep.samples} camera samples` : ""}. ${rep.alerts_total ? `${plural(rep.alerts_total, "event was", "events were")} raised for ${plural(flagged.length, "person", "people")}: ${conf} confirmed by the mentor, ${rep.unreviewed} not reviewed yet.` : "Nothing was raised."} Events are what the camera saw. Use only events confirmed by the mentor as evidence.</p>
     <div class="kv"><div><small>Started</small><span>${ex.monitoring_started_at ? utc(ex.monitoring_started_at).toLocaleString([], { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false }) : "Not started"}</span></div><div><small>Raised</small><span>${rep.alerts_total}</span></div><div><small>Confirmed</small><span>${conf}</span></div><div><small>Not reviewed</small><span>${rep.unreviewed}</span></div></div>
@@ -1102,7 +1189,7 @@ async function pageLessons() {
   if (!S.courses.length) S.courses = await api("/courses").catch(() => []);
   const ls = await api("/sessions").catch(() => []);
   const sums = await Promise.all(ls.slice(0, 30).map(l => api(`/sessions/${l.id}/attendance`).catch(() => null)));
-  $("main").innerHTML = `<div class="page-head"><div><h1>Lessons</h1><div class="sub">Attendance by face and a class activity summary, per lesson</div></div><span class="sp"></span><button class="btn primary" id="newLesson">${icon("plus")}New lesson</button></div>
+  $("main").innerHTML = `<div class="page-head"><div><h1>Classes</h1><div class="sub">Attendance by face, behaviour ratings and notes from the class's sound</div></div><span class="sp"></span><button class="btn primary" id="newLesson">${icon("plus")}New lesson</button></div>
     <div class="card"><table><thead><tr><th>Lesson</th><th>Course</th><th>Room</th><th>Status</th><th class="num">Present</th></tr></thead><tbody>
     ${ls.length ? ls.slice(0, 30).map((l, i) => { const m = sums[i]; return `<tr class="click" data-l="${l.id}"><td>${esc(l.title || "Lesson " + l.id)}</td><td class="t2">${esc(courseName(l.course_id))}</td><td class="t2">${esc(roomName(l.classroom_id))}</td>
       <td><span style="display:inline-flex;gap:8px;align-items:center"><span class="dot ${l.status === "running" ? "high" : l.status === "finalized" ? "ok" : l.status === "reviewing" ? "watch" : ""}"></span>${LSTATUS[l.status] || esc(l.status)}</span></td>
@@ -1145,7 +1232,7 @@ function renderLesson() {
     : sess.status === "running" ? `<button class="btn stop" id="lStop">Stop the camera</button>`
     : sess.status === "reviewing" ? `<button class="btn primary" id="lFinal" ${pend ? "disabled title='Check the unsure faces first'" : ""}>Finalize</button>` : "";
   $("main").innerHTML = `<div class="page-head"><div><h1>${esc(sess.title || "Lesson " + sess.id)}</h1><div class="sub">${esc(sum.course.code)} · ${esc(sum.course.name)} · ${esc(sum.classroom)} · ${esc(sum.source)}</div></div><span class="sp"></span>
-      <div class="no-print" style="display:flex;gap:16px;align-items:center"><a class="link" href="${media(`/sessions/${sess.id}/attendance.csv`)}">${icon("down")}CSV</a><a class="link" href="${media(`/sessions/${sess.id}/attendance.pdf`)}">${icon("down")}PDF</a>${photoBtn}${action}</div></div>
+      <div class="no-print" style="display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap"><a class="link" href="${media(`/sessions/${sess.id}/attendance.csv`)}">${icon("down")}CSV</a><a class="link" href="${media(`/sessions/${sess.id}/attendance.pdf`)}">${icon("down")}Attendance PDF</a><a class="link" href="${media(`/sessions/${sess.id}/report.pdf`)}" style="color:var(--t1)">${icon("down")}Report PDF</a>${photoBtn}${action}</div></div>
     <div class="stats" id="lstats"></div>
     <div class="tabs no-print"><a href="#/lessons/${sess.id}/attendance" aria-current="${tab === "attendance" ? "page" : "false"}">Attendance${pend ? ` <span class="n">${pend}</span>` : ""}</a><a href="#/lessons/${sess.id}/activity" aria-current="${tab === "activity" ? "page" : "false"}">Activity</a><a href="#/lessons/${sess.id}/notes" aria-current="${tab === "notes" ? "page" : "false"}">Notes &amp; report</a></div>
     <div id="pane"></div>`;

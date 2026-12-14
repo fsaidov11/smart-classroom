@@ -309,6 +309,14 @@ def report(exam_id: int, db: Session = Depends(get_db)):
     return exam_report(db, _exam(db, exam_id))
 
 
+@router.get("/exams/{exam_id}/report.pdf")
+def report_pdf(exam_id: int, db: Session = Depends(get_db)):
+    """A one-page PDF for the administration: key figures, the verdict, students with events, confirmed events."""
+    from app.reports.pdf import exam_report_html, pdf_response
+    _exam(db, exam_id)
+    return pdf_response(exam_report_html(db, exam_id), f"exam_report_{exam_id}")
+
+
 @router.get("/exams/{exam_id}/report.csv")
 def report_csv(exam_id: int, db: Session = Depends(get_db)):
     ex = _exam(db, exam_id)
