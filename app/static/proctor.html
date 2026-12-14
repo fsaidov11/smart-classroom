@@ -1187,12 +1187,18 @@ $("examForm").addEventListener("submit", async e => {
 });
 
 /* ------------------------------------------------------------------ live updates */
+const H = {};  // live update handlers, used by the stream and by polling
 function connect() {
   if (S.es) S.es.close();
+  if (S.polling) return;
   S.es = new EventSource(media("/live/stream"));
+  let hello = false;
   S.es.onopen = () => { $("connDot").className = "dot ok"; $("connText").textContent = "Live updates on"; };
   S.es.onerror = () => { $("connDot").className = "dot watch"; $("connText").textContent = "Reconnecting"; };
-  const on = (k, fn) => S.es.addEventListener(k, e => { try { const m = JSON.parse(e.data); fn(m.exam_id, m.data); } catch (err) { console.error(err); } });
+  S.es.addEventListener("hello", () => { hello = true; });
+  // Some proxies (a Cloudflare quick tunnel) hold the stream back: then fetch updates every 2 s instead
+  setTimeout(() => { if (!hello && !S.polling) startPolling(); }, 8000);
+  const on = (k, fn) => { H[k] = fn; S.es.addEventListener(k, e => { try { const m = JSON.parse(e.data); fn(m.exam_id, m.data); } catch (err) { console.error(err); } }); };
   on("alert", (eid, a) => {
     if (S.exam && S.exam.id === eid) { merge({ ...a, reviewer: null, review_comment: null }); S.alerts.sort((x, y) => y.video_time_s - x.video_time_s); if (S.tab === "live") { renderTape(); renderPeople(); } else if (S.tab === "review") paneReview(); else if (S.tab === "students") paneStudents(); }
     else { S.pending[eid] = (S.pending[eid] || 0) + 1; renderNav(); }
@@ -1203,6 +1209,47 @@ function connect() {
   on("alert_update", (eid, u) => { if (!S.exam || S.exam.id !== eid) return; const i = S.alerts.findIndex(x => x.id === u.id); if (i < 0) return; S.alerts[i] = { ...S.alerts[i], ...u }; if (S.tab === "review" && S.sel === u.id && u.has_clip) renderDetail(); if (S.tab === "live") renderTape(); });
   on("state", (eid, st) => { if (!S.exam || S.exam.id !== eid) return remindOther(eid, st); const was = S.state && S.state.phase; S.state = st; if (was && was !== st.phase) return renderExam(); renderStats(); if (S.tab === "live") { renderTape(); renderCheckin(); renderPeople(); if ($("liveTc")) $("liveTc").textContent = tc(st.t); } });
   on("status", eid => { refreshLists().then(async () => { if (S.exam && S.exam.id === eid) { S.exam = await api(`/exams/${eid}`); renderExam(); } }); });
+}
+const fresh = u => u + (u.includes("?") ? "&" : "?") + "t=" + Date.now();
+function startPolling() {
+  S.polling = true; if (S.es) { S.es.close(); S.es = null; }
+  $("connDot").className = "dot ok"; $("connText").textContent = "Live updates every 2 s";
+  let tick = 0; const lastT = {};
+  const run = async () => {
+    tick++;
+    try {
+      if (tick % 5 === 1) {  // exam list: one that ended, and reminders for running exams you are not viewing
+        const before = new Map(S.exams.map(e => [e.id, e.running]));
+        await refreshLists();
+        for (const e of S.exams) {
+          if (before.get(e.id) && !e.running && H.status) H.status(e.id);
+          if (e.running && (!S.exam || S.exam.id !== e.id)) { const st = await api(`/exams/${e.id}/state`).catch(() => null); if (st && H.state) H.state(e.id, st); }
+        }
+      }
+      const ex = S.exam;
+      if (ex && ex.running) {
+        const st = await api(`/exams/${ex.id}/state`).catch(() => null);
+        if (st && st.t !== lastT[ex.id]) { lastT[ex.id] = st.t; H.state && H.state(ex.id, st); }
+        const al = await api(`/exams/${ex.id}/alerts`).catch(() => []);
+        for (const a of al) {
+          const old = S.alerts.find(x => x.id === a.id);
+          if (!old) H.alert && H.alert(ex.id, a);
+          else if (old.has_clip !== a.has_clip || old.status !== a.status) H.alert_update && H.alert_update(ex.id, a);
+        }
+      }
+    } catch (e) { console.error(e); }
+  };
+  run(); setInterval(run, 2000);
+  // the next picture is fetched only once the last one has arrived (a slow link never piles up requests)
+  const pump = () => {
+    const img = $("liveImg");
+    if (!img || !S.exam || !S.exam.running) return setTimeout(pump, 1000);
+    const n = new Image();
+    n.onload = () => { const cur = $("liveImg"); if (cur) { cur.dataset.poll = 1; cur.src = n.src; } setTimeout(pump, 500); };
+    n.onerror = () => setTimeout(pump, 2000);
+    n.src = fresh(media(`/exams/${S.exam.id}/snapshot.jpg`));
+  };
+  pump();
 }
 function toast(title, sub, sev, onClick) {
   const t = document.createElement("div"); t.className = "toast";

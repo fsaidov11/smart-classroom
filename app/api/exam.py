@@ -104,7 +104,8 @@ def _exam_out(ex: ExamSession, running: bool) -> dict:
         "monitoring_started_at": ex.monitoring_started_at, "monitoring_ended_at": ex.monitoring_ended_at,
         "duration_minutes": ex.duration_minutes, "rules": json.loads(ex.rules), "keep_evidence": ex.keep_evidence,
         "evidence_retention_days": ex.evidence_retention_days, "samples": ex.samples, "last_error": ex.last_error,
-        "record_video": bool(ex.record_video), "recordings": _recordings_summary(ex.id),
+        "record_video": bool(ex.record_video) and get_settings().exam_record_video and not ex.video_path,
+        "recordings": _recordings_summary(ex.id),
         "video_path": ex.video_path, "recording_started_at": ex.recording_started_at,
         "has_video": bool(ex.annotated_video_path and Path(ex.annotated_video_path).exists()),
         "exam_begun_s": ex.exam_begun_s,
@@ -446,11 +447,15 @@ def _sse(msg: dict) -> str:
 async def _event_stream(request: Request, exam_id: int | None, first: list[dict]):
     q = bus.subscribe(exam_id)
     try:
+        # proxies such as a Cloudflare Tunnel hold back small pieces of a stream: 2 KB of padding first and
+        # a ping every 5 s make them pass the updates through at once
+        yield ":" + " " * 2048 + "\n\n"
+        yield 'event: hello\ndata: {"exam_id": null, "data": {}}\n\n'  # the page knows the stream works
         for m in first:
             yield _sse(m)
         while not await request.is_disconnected():
             try:
-                yield _sse(await asyncio.wait_for(q.get(), timeout=15))
+                yield _sse(await asyncio.wait_for(q.get(), timeout=5))
             except asyncio.TimeoutError:
                 yield ": keep-alive\n\n"
     finally:
@@ -466,14 +471,14 @@ async def exam_stream(exam_id: int, request: Request, db: Session = Depends(get_
     if exam_id in agent.live_state:
         first.append({"kind": "state", "exam_id": exam_id, "data": agent.live_state[exam_id]})
     return StreamingResponse(_event_stream(request, exam_id, first), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+                             headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @router.get("/live/stream")
 async def all_stream(request: Request):
     """Every exam at once (administrator overview)."""
     return StreamingResponse(_event_stream(request, None, []), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+                             headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @router.get("/exams/{exam_id}/live.mjpg")
