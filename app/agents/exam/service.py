@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
@@ -251,16 +252,19 @@ class ExamAgent:
             self.clips[exam_id] = recorder
         previous_generation = None
         step_n = 0
+        last_people_t = 0.0  # last time a student (not the mentor) was in view
         bus.publish(exam_id, "status", {"status": "monitoring", "running": True})
 
         def step(frame, t):
-            nonlocal previous_generation, step_n
+            nonlocal previous_generation, step_n, last_people_t
             generation = getattr(source, "generation", None)
             if previous_generation is not None and generation != previous_generation:
                 engine.reset_observations()
             previous_generation = generation
             obs, staff = engine.split_staff(observer.observe(frame, t))
             self.latest[exam_id] = obs
+            if obs.persons:
+                last_people_t = t
             cands, closed = engine.update(obs, frame)
             step_n += 1
             rows = engine.snapshot(obs)
@@ -331,6 +335,12 @@ class ExamAgent:
                          "checkin": engine.checkin(obs), "exam_type": policy.exam_type,
                          "phase": engine.phase, "begun_s": engine.begun_t, "staff": len(staff),
                          "zones": engine.ignore_zones}
+                # so the mentor never forgets a running exam: time left before it ends by itself, and how
+                # long nobody has been in view (the students have left, the exam is probably over)
+                lp = self.registry._loops.get(("exam", exam_id))
+                if lp is not None and getattr(lp, "started", None) is not None:
+                    state["ends_in_s"] = round(lp.started + lp.max_s - time.monotonic())
+                state["empty_s"] = round(t - last_people_t, 1)
                 self.live_state[exam_id] = state
                 bus.publish(exam_id, "state", state)
 
@@ -475,6 +485,22 @@ class ExamAgent:
 
     def stop(self, exam_id: int) -> bool:
         return self.registry.stop(("exam", exam_id))
+
+    def extend(self, exam_id: int, minutes: int) -> int:
+        """Give a running exam more time; returns the new planned length in minutes."""
+        lp = self.registry._loops.get(("exam", exam_id))
+        if lp is None or not self.running(exam_id):
+            raise ExamError("Monitoring is not running for this exam.")
+        lp.max_s += minutes * 60
+        db = new_session()
+        try:
+            ex = db.get(ExamSession, exam_id)
+            ex.duration_minutes = int(round(lp.max_s / 60))
+            audit(db, "exam.extend", "exam_session", exam_id, minutes=minutes)
+            db.commit()
+            return ex.duration_minutes
+        finally:
+            db.close()
 
     def running(self, exam_id: int) -> bool:
         return self.registry.running(("exam", exam_id))

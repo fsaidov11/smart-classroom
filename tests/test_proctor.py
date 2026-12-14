@@ -623,3 +623,20 @@ def test_no_red_flag_without_a_hand_on_the_phone():
         o.objects = [monitor]
         out += eng.update(o)[0]
     assert not [c for c in out if c.type == "phone_photo"]
+
+
+def test_a_running_loop_can_be_given_more_time():
+    import threading, time as _t
+    from app.agents.base import FrameLoop
+
+    class Src:
+        realtime, exhausted = True, False
+        def next_frame(self): return np.zeros((4, 4, 3), np.uint8)
+        def timestamp(self): return 0.0
+        def close(self): pass
+    steps = []
+    lp = FrameLoop("t", Src(), 0.01, 0.3, lambda f, t: steps.append(t), lambda err, stopped: None)
+    th = threading.Thread(target=lp.run); th.start()
+    _t.sleep(0.1); lp.max_s += 0.4          # extended while running
+    th.join(timeout=3)
+    assert not th.is_alive() and _t.monotonic() - lp.started >= 0.65

@@ -48,11 +48,11 @@ class FrameLoop(threading.Thread):
         self.stop_event = threading.Event()
 
     def run(self) -> None:
-        deadline = time.monotonic() + self.max_s
+        self.started = time.monotonic()  # the end is started + max_s, so max_s can grow while it runs
         error: str | None = None
         failures = 0
         try:
-            while not self.stop_event.is_set() and time.monotonic() < deadline:
+            while not self.stop_event.is_set() and time.monotonic() < self.started + self.max_s:
                 t0 = time.monotonic()
                 frame = self.source.next_frame()
                 if frame is None:

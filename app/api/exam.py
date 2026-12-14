@@ -199,6 +199,22 @@ def stop(exam_id: int, db: Session = Depends(get_db), agent: ExamAgent = Depends
     return _exam_out(_exam(db, exam_id), agent.running(exam_id))
 
 
+class ExtendIn(BaseModel):
+    minutes: int = Field(15, ge=1, le=240)
+
+
+@router.post("/exams/{exam_id}/extend")
+def extend(exam_id: int, body: ExtendIn | None = None, db: Session = Depends(get_db), agent: ExamAgent = Depends(get_exam)):
+    """Add time to a running exam (it ends by itself at its planned length)."""
+    _exam(db, exam_id)
+    try:
+        agent.extend(exam_id, (body or ExtendIn()).minutes)
+    except ExamError as e:
+        raise HTTPException(409, str(e))
+    db.expire_all()
+    return _exam_out(_exam(db, exam_id), agent.running(exam_id))
+
+
 @router.get("/exams/{exam_id}/snapshot.jpg")
 def exam_snapshot(exam_id: int, db: Session = Depends(get_db), agent: ExamAgent = Depends(get_exam)):
     _exam(db, exam_id)
