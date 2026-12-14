@@ -65,13 +65,14 @@ class NotesIn(BaseModel):
 
 
 @router.get("/sessions/{session_id}/report.pdf")
-def lesson_report_pdf(session_id: int, db: Session = Depends(get_db)):
-    """A one-page PDF for the administration: attendance, behaviour, notes."""
+def lesson_report_pdf(session_id: int, lang: str | None = None, db: Session = Depends(get_db)):
+    """A one-page formal PDF for the administration (lang: en, ru or tg; default: the main report language)."""
     from app.models import ClassSession
-    from app.reports.pdf import class_report_html, pdf_response
+    from app.reports.pdf import class_report_html, lang_or_default, pdf_response
     if db.get(ClassSession, session_id) is None:
         raise HTTPException(404, "session not found")
-    return pdf_response(class_report_html(db, session_id), f"class_report_{session_id}")
+    lg = lang_or_default(db, lang)
+    return pdf_response(class_report_html(db, session_id, lg), f"class_report_{session_id}_{lg}")
 
 
 @router.get("/sessions/{session_id}/report")

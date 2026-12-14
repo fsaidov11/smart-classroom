@@ -148,3 +148,37 @@ def test_erase_biometrics(client, classroom_setup):
     assert len(client.get(f"/api/students/{s1}/faces").json()) == 1
     assert client.delete(f"/api/students/{s1}/faces").status_code == 204
     assert client.get(f"/api/students/{s1}/faces").json() == []
+
+
+def test_reports_in_three_languages_and_weekly(client, engine, classroom_setup):
+    """Class report and weekly report: three languages, the main language setting, groups by faculty and year."""
+    from datetime import date
+    from app.db import new_session
+    from app.reports.pdf import class_report_html, weekly_data, weekly_report_html
+    s1, s2, s3 = classroom_setup["students"]
+    sid, cid = classroom_setup["session"]["id"], classroom_setup["course"]["id"]
+    run_attendance(client, sid, [[face(probe({1: 0.80}))], [face(probe({1: 0.79}))]], engine)
+    r = client.patch(f"/api/courses/{cid}", json={"faculty": "Computer Science", "year": 1, "group_name": "CS-101"})
+    assert r.status_code == 200 and r.json()["year"] == 1
+    assert client.patch(f"/api/courses/{cid}", json={"year": 9}).status_code == 422
+
+    assert client.get("/api/reports/settings").json()["language"] == "ru"  # default
+    assert client.put("/api/reports/settings", json={"language": "xx"}).status_code == 422
+    assert client.put("/api/reports/settings", json={"language": "tg"}).json()["language"] == "tg"
+    st = client.get("/api/reports/settings").json()
+    assert st["language"] == "tg" and st["faculties"] == ["Computer Science"]
+
+    db = new_session()
+    assert "Присутствовали: 1 из 3" in class_report_html(db, sid, "ru")
+    assert "Ҳозир буданд: 1 аз 3" in class_report_html(db, sid, "tg")
+    assert "Present: 1 of 3" in class_report_html(db, sid, "en")
+
+    w = client.get("/api/reports/weekly").json()  # this week
+    assert w["classes"] == 1 and w["attendance"] == 33 and w["low_groups"] == 1
+    g = w["groups"][0]
+    assert (g["faculty"], g["year"], g["group"], g["classes"]) == ("Computer Science", 1, "CS-101", 1)
+    assert client.get("/api/reports/weekly?faculty=Law").json()["classes"] == 0
+    assert client.get("/api/reports/weekly?week=nonsense").status_code == 422
+    page = weekly_report_html(db, date.today(), "tg")
+    assert "Ҳисоботи ҳафтаина" in page and "CS-101" in page and "class='low'" in page
+    assert weekly_data(db, date(2020, 1, 6))["classes"] == 0

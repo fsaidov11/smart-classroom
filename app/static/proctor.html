@@ -49,6 +49,12 @@
   label.fl { display: grid; gap: 8px; color: var(--t2); font-size: 13px; }
   .kc { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; font: 500 11px/1 var(--mono); color: var(--t2); }
   .warnbar .sp { flex: 1; }
+  .grp .f.sm { height: 32px; min-width: 0; width: 100%; padding: 0 10px; } .grp td { padding-top: 6px; padding-bottom: 6px; }
+  .pdf-links { display: inline-flex; align-items: center; gap: 6px; }
+  .lang-a { font-size: 11px; font-family: var(--mono); color: var(--t3); text-decoration: none; padding: 2px 5px; border: 1px solid var(--line-2); border-radius: 5px; }
+  .lang-a:hover { color: var(--t1); background: var(--hover); }
+  .rep-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 4px 20px 20px; }
+  .rep-form label { display: grid; gap: 6px; font-size: 13px; color: var(--t2); } .rep-form .f { min-width: 170px; }
   .g-jump { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 20px; }
   .g-jump a { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--t2); text-decoration: none; font-size: 13px; }
   .g-jump a:hover { color: var(--t1); background: var(--hover); }
@@ -360,6 +366,7 @@
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
   <symbol id="i-cog" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 1-1h11l-2 4 2 4H5"/></symbol>
   <symbol id="i-mark" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -373,6 +380,7 @@
       <a class="nav" href="#/lessons" data-nav="lessons"><svg class="i"><use href="#i-book"/></svg>Classes</a>
       <a class="nav" href="#/students" data-nav="students"><svg class="i"><use href="#i-users"/></svg>Students</a>
       <a class="nav" href="#/schedule" data-nav="schedule"><svg class="i"><use href="#i-cal"/></svg>Schedule</a>
+      <a class="nav" href="#/reports" data-nav="reports"><svg class="i"><use href="#i-doc"/></svg>Reports</a>
       <a class="nav" href="#/criteria" data-nav="criteria"><svg class="i"><use href="#i-list"/></svg>Criteria</a>
       <a class="nav" href="#/settings" data-nav="settings" id="navSettings"><svg class="i"><use href="#i-cog"/></svg>Settings</a>
       <a class="nav" href="#/guide" data-nav="guide"><svg class="i"><use href="#i-help"/></svg>Guide</a>
@@ -550,7 +558,49 @@ function route() {
   if (page === "criteria") return pageCriteria();
   if (page === "schedule") return pageSchedule();
   if (page === "guide") return pageGuide();
+  if (page === "reports") return pageReports();
   return pageRooms();
+}
+
+/* ------------------------------------------------------------------ reports */
+const LANGS = { en: "EN", ru: "RU", tg: "TJ" };
+function pdfLinks(path, label, primary) {
+  const q = path.includes("?") ? "&" : "?";
+  return `<span class="pdf-links"><a class="${primary ? "btn sm primary" : "link"}" href="${media(path)}" title="In the main report language" ${primary ? "" : `style="color:var(--t1)"`}>${icon("down")}${label}</a>${Object.entries(LANGS).map(([k, v]) => `<a class="lang-a" href="${media(path + q + "lang=" + k)}" title="Download in ${v}">${v}</a>`).join("")}</span>`;
+}
+function mondayOf(d) { const x = new Date(d); const k = (x.getDay() + 6) % 7; x.setDate(x.getDate() - k); return x.toISOString().slice(0, 10); }
+async function pageReports() {
+  const st = await api("/reports/settings");
+  const week = sessionStorage.getItem("px_week") || mondayOf(new Date());
+  $("main").innerHTML = `<div class="page-head"><div><h1>Reports</h1><div class="sub">Formal one-page reports for the administration, in English, Russian or Tajik</div></div></div>
+    <div class="card" style="margin-bottom:20px"><div class="card-h"><h2>Weekly report</h2><span class="sp"></span><span class="t3" style="font-size:12px">every class of the week, by faculty, year and group</span></div>
+      <div class="rep-form">
+        <label>Week<input class="f" type="date" id="rWeek" value="${week}"></label>
+        <label>Faculty<select class="f" id="rFac"><option value="">All faculties</option>${st.faculties.map(f => `<option>${esc(f)}</option>`).join("")}</select></label>
+        <label>Language<select class="f" id="rLang">${Object.entries(st.languages).map(([k, v]) => `<option value="${k}" ${k === st.language ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+        <a class="btn primary" id="rDown" href="#">${icon("down")}Download PDF</a></div>
+      <div id="rPrev"></div></div>
+    <div class="card"><div class="card-h"><h2>Main report language</h2><span class="sp"></span><span class="t3" style="font-size:12px">used when nobody picks a language</span></div>
+      <div class="seg" id="rMain" style="margin:4px 20px 20px">${Object.entries(st.languages).map(([k, v]) => `<button type="button" data-l="${k}" aria-pressed="${k === st.language}">${esc(v)}</button>`).join("")}</div>
+      <p class="t3" style="font-size:13px;margin:0 20px 20px">Every exam and class PDF has <b style="font-weight:500;color:var(--t2)">EN · RU · TJ</b> next to it to download another language. Faculty, year and group of each course are set in Settings.</p></div>`;
+  const link = () => { const q = new URLSearchParams({ week: $("rWeek").value, lang: $("rLang").value }); if ($("rFac").value) q.set("faculty", $("rFac").value); $("rDown").href = media("/reports/weekly.pdf?" + q); };
+  const preview = async () => {
+    link(); sessionStorage.setItem("px_week", $("rWeek").value);
+    const q = new URLSearchParams({ week: $("rWeek").value }); if ($("rFac").value) q.set("faculty", $("rFac").value);
+    const w = await api("/reports/weekly?" + q);
+    $("rPrev").innerHTML = w.classes ? `<div class="stats" style="margin:0 20px 8px">
+        <div class="stat"><div class="v">${w.classes}</div><div class="k">Classes held</div></div>
+        <div class="stat"><div class="v">${w.attendance ?? "–"}${w.attendance != null ? "<small>%</small>" : ""}</div><div class="k">Average attendance</div></div>
+        <div class="stat"><div class="v">${w.behaviour ?? "–"}</div><div class="k">Average behaviour</div></div>
+        <div class="stat"><div class="v">${w.low_groups}</div><div class="k">Groups under 75%</div></div></div>
+      <table style="margin:0 0 8px"><thead><tr><th style="padding-left:20px">Faculty</th><th>Year</th><th>Group</th><th class="num">Classes</th><th class="num">Attendance</th><th class="num" style="padding-right:20px">Behaviour</th></tr></thead><tbody>
+      ${w.groups.map(g => `<tr><td style="padding-left:20px">${esc(g.faculty || "–")}</td><td>${g.year || "–"}</td><td>${esc(g.group)}</td><td class="num">${g.classes}</td><td class="num" style="${g.attendance != null && g.attendance < 75 ? "color:var(--red)" : ""}">${g.attendance ?? "–"}${g.attendance != null ? "%" : ""}</td><td class="num" style="padding-right:20px">${g.behaviour ?? "–"}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="t3" style="padding:4px 20px 20px;font-size:14px">No classes with attendance this week (${w.week_start} to ${w.week_end}).</div>`;
+  };
+  ["rWeek", "rFac"].forEach(id => $(id).onchange = preview); $("rLang").onchange = link;
+  document.querySelectorAll("#rMain [data-l]").forEach(b => b.onclick = async () => {
+    try { await api("/reports/settings", { method: "PUT", json: { language: b.dataset.l } }); toast("Saved", "Main report language: " + b.textContent); pageReports(); } catch (e) { toast("Not saved", e.message, "high"); } });
+  preview();
 }
 
 /* ------------------------------------------------------------------ guide */
@@ -1044,7 +1094,7 @@ async function paneReport() {
   const flagged = people.filter(p => evsOf(p).length), ci = S.state && S.state.checkin;
   $("pane").innerHTML = `<div class="card doc">
     <div style="display:flex;align-items:flex-start;gap:16px"><div><h2>${esc(ex.exam_code)} report</h2><div class="t2">${esc(roomName(ex.classroom_id))} · ${examType(ex)} · Mentor ${esc(ex.supervisor_name)}</div></div><span style="flex:1"></span>
-      <div class="no-print" style="display:flex;gap:16px"><a class="btn sm primary" href="${media(`/exams/${ex.id}/report.pdf`)}">${icon("down")}PDF report</a><a class="link" href="${media(`/exams/${ex.id}/report.csv`)}">${icon("down")}CSV</a></div></div>
+      <div class="no-print" style="display:flex;gap:16px">${pdfLinks(`/exams/${ex.id}/report.pdf`, "PDF report", true)}<a class="link" href="${media(`/exams/${ex.id}/report.csv`)}">${icon("down")}CSV</a></div></div>
     ${S.alerts.some(a => isFlag(a) && a.status !== "false_positive" && a.status !== "dismissed") ? `<p style="margin:16px 0 0;display:flex;gap:12px;align-items:center">${FLAG}<span>${plural(S.alerts.filter(a => isFlag(a) && a.status !== "false_positive" && a.status !== "dismissed").length, "photo of the exam was", "photos of the exam were")} taken: a clear sign of intent to copy. See the clips below</span></p>` : ""}
     <p class="lede">${plural(people.length, "person was", "people were")} watched${rep.samples ? ` over ${rep.samples} camera samples` : ""}. ${rep.alerts_total ? `${plural(rep.alerts_total, "event was", "events were")} raised for ${plural(flagged.length, "person", "people")}: ${conf} confirmed by the mentor, ${rep.unreviewed} not reviewed yet.` : "Nothing was raised."} Events are what the camera saw. Use only events confirmed by the mentor as evidence.</p>
     <div class="kv"><div><small>Started</small><span>${ex.monitoring_started_at ? utc(ex.monitoring_started_at).toLocaleString([], { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false }) : "Not started"}</span></div><div><small>Raised</small><span>${rep.alerts_total}</span></div><div><small>Confirmed</small><span>${conf}</span></div><div><small>Not reviewed</small><span>${rep.unreviewed}</span></div></div>
@@ -1232,7 +1282,7 @@ function renderLesson() {
     : sess.status === "running" ? `<button class="btn stop" id="lStop">Stop the camera</button>`
     : sess.status === "reviewing" ? `<button class="btn primary" id="lFinal" ${pend ? "disabled title='Check the unsure faces first'" : ""}>Finalize</button>` : "";
   $("main").innerHTML = `<div class="page-head"><div><h1>${esc(sess.title || "Lesson " + sess.id)}</h1><div class="sub">${esc(sum.course.code)} · ${esc(sum.course.name)} · ${esc(sum.classroom)} · ${esc(sum.source)}</div></div><span class="sp"></span>
-      <div class="no-print" style="display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap"><a class="link" href="${media(`/sessions/${sess.id}/attendance.csv`)}">${icon("down")}CSV</a><a class="link" href="${media(`/sessions/${sess.id}/attendance.pdf`)}">${icon("down")}Attendance PDF</a><a class="link" href="${media(`/sessions/${sess.id}/report.pdf`)}" style="color:var(--t1)">${icon("down")}Report PDF</a>${photoBtn}${action}</div></div>
+      <div class="no-print" style="display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap"><a class="link" href="${media(`/sessions/${sess.id}/attendance.csv`)}">${icon("down")}CSV</a><a class="link" href="${media(`/sessions/${sess.id}/attendance.pdf`)}">${icon("down")}Attendance PDF</a>${pdfLinks(`/sessions/${sess.id}/report.pdf`, "Report PDF")}${photoBtn}${action}</div></div>
     <div class="stats" id="lstats"></div>
     <div class="tabs no-print"><a href="#/lessons/${sess.id}/attendance" aria-current="${tab === "attendance" ? "page" : "false"}">Attendance${pend ? ` <span class="n">${pend}</span>` : ""}</a><a href="#/lessons/${sess.id}/activity" aria-current="${tab === "activity" ? "page" : "false"}">Activity</a><a href="#/lessons/${sess.id}/notes" aria-current="${tab === "notes" ? "page" : "false"}">Notes &amp; report</a></div>
     <div id="pane"></div>`;
@@ -1383,9 +1433,20 @@ async function pageSettings() {
         <div class="mini-list">${cams.map(k => `<div><span class="dot ${k.active ? "ok" : ""}"></span><span>${esc(k.name)}</span><span class="mono t3" style="margin-left:auto;font-size:12px">${esc(k.source_masked)}</span><button class="link" style="font-size:13px" data-test="${k.id}">Test</button></div>`).join("") || `<div class="t2">No cameras</div>`}</div>
         <div id="dssList"></div>
         <form class="add-row" id="addCam" style="grid-template-columns:1fr 2fr auto"><input class="f" name="name" placeholder="Camera name" required><input class="f" name="source" placeholder="rtsp://user:pass@ip:554/… or dss://channel-id" required><button class="btn">${icon("plus")}Add</button></form></div>
+      <div class="card" style="grid-column:1/-1"><div class="card-h" style="padding-bottom:8px"><h2>Groups for reports</h2><span class="sp"></span><span class="t3" style="font-size:12px">faculty, year and group of each course: the weekly report groups classes by them</span></div>
+        <table class="grp"><thead><tr><th style="padding-left:20px">Course</th><th>Faculty</th><th>Year</th><th style="padding-right:20px">Group</th></tr></thead><tbody>
+        ${courses.map(c => `<tr data-cg="${c.id}"><td style="padding-left:20px"><span class="mono t3" style="font-size:12px;margin-right:8px">${esc(c.code)}</span>${esc(c.name)}</td>
+          <td><input class="f sm" name="faculty" list="facList" value="${esc(c.faculty || "")}" placeholder="Computer Science"></td>
+          <td><select class="f sm" name="year"><option value="">–</option>${[1, 2, 3, 4, 5, 6].map(y => `<option value="${y}" ${c.year === y ? "selected" : ""}>${y}${["st", "nd", "rd"][y - 1] || "th"} year</option>`).join("")}</select></td>
+          <td style="padding-right:20px"><input class="f sm" name="group_name" value="${esc(c.group_name || "")}" placeholder="CS-101"></td></tr>`).join("")}</tbody></table>
+        <datalist id="facList">${[...new Set(courses.map(c => c.faculty).filter(Boolean))].map(f => `<option value="${esc(f)}">`).join("")}</datalist></div>
       <div class="card" style="grid-column:1/-1" id="peopleCard"></div></div>`;
   loadPeople();
   const reload = () => pageSettings().then(refreshLists);
+  document.querySelectorAll("[data-cg] .f").forEach(el => el.onchange = async () => {
+    const id = el.closest("[data-cg]").dataset.cg, v = el.value.trim();
+    try { await api(`/courses/${id}`, { method: "PATCH", json: { [el.name]: el.name === "year" ? (v ? +v : null) : (v || null) } }); toast("Saved", "Used in the weekly report"); }
+    catch (err) { toast("Not saved", err.message, "high"); } });
   document.querySelectorAll("[data-test]").forEach(b => b.onclick = async () => { b.textContent = "Testing"; try { const r = await api(`/cameras/${b.dataset.test}/health`); b.textContent = r.ok === false ? "No picture" : "Works"; toast(r.ok === false ? "The camera did not send a picture" : "The camera works", r.width ? `${r.width}×${r.height}` : (r.error || "")); } catch (err) { b.textContent = "Failed"; toast("Camera test failed", err.message, "high"); } });
   if ($("purgeBtn")) $("purgeBtn").onclick = async () => { try { const r = await api("/admin/purge-evidence", { method: "POST" }); toast("Old evidence deleted", plural(r.removed_files || 0, "file", "files") + " past their keep time"); } catch (err) { toast("Not done", err.message, "high"); } };
   $("addCourse").onsubmit = async e => { e.preventDefault(); const f = new FormData(e.target); try { await api("/courses", { json: { name: f.get("name"), code: f.get("code") } }); reload(); } catch (err) { toast("Not added", err.message, "high"); } };

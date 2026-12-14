@@ -310,11 +310,12 @@ def report(exam_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/exams/{exam_id}/report.pdf")
-def report_pdf(exam_id: int, db: Session = Depends(get_db)):
-    """A one-page PDF for the administration: key figures, the verdict, students with events, confirmed events."""
-    from app.reports.pdf import exam_report_html, pdf_response
+def report_pdf(exam_id: int, lang: str | None = None, db: Session = Depends(get_db)):
+    """A one-page formal PDF for the administration (lang: en, ru or tg; default: the main report language)."""
+    from app.reports.pdf import exam_report_html, lang_or_default, pdf_response
     _exam(db, exam_id)
-    return pdf_response(exam_report_html(db, exam_id), f"exam_report_{exam_id}")
+    lg = lang_or_default(db, lang)
+    return pdf_response(exam_report_html(db, exam_id, lg), f"exam_report_{exam_id}_{lg}")
 
 
 @router.get("/exams/{exam_id}/report.csv")

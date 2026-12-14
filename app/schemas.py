@@ -56,6 +56,9 @@ class CourseIn(BaseModel):
     teacher_name: str | None = None
     term: str | None = Field(default=None, max_length=50)
     classroom_id: int | None = None
+    faculty: str | None = Field(default=None, max_length=120)
+    year: int | None = Field(default=None, ge=1, le=6)
+    group_name: str | None = Field(default=None, max_length=60)
 
 
 class CoursePatch(BaseModel):
@@ -65,6 +68,9 @@ class CoursePatch(BaseModel):
     term: str | None = Field(default=None, max_length=50)
     classroom_id: int | None = None
     active: bool | None = None
+    faculty: str | None = Field(default=None, max_length=120)
+    year: int | None = Field(default=None, ge=1, le=6)
+    group_name: str | None = Field(default=None, max_length=60)
 
 
 class CourseOut(ORM):
@@ -76,6 +82,9 @@ class CourseOut(ORM):
     classroom_id: int | None = None
     active: bool = True
     data_source: str = "manual"
+    faculty: str | None = None
+    year: int | None = None
+    group_name: str | None = None
     external_id: str | None = None
 
 

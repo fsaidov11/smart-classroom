@@ -296,7 +296,8 @@ def test_exam_api_flow(client, classroom_setup):
     from app.db import new_session
     from app.reports.pdf import exam_report_html
     page = exam_report_html(new_session(), ex["id"])  # the PDF's page: figures, verdict, pending count
-    assert "Exam report" in page and "Events raised" in page and "still wait for the mentor" in page
+    assert "Exam report" in page and "Events recorded" in page and "Awaiting review: 1" in page
+    assert "Ожидают проверки: 1" in exam_report_html(new_session(), ex["id"], "ru")
     assert client.post(f"/api/exams/{ex['id']}/monitor/start").status_code == 409  # ended
 
 

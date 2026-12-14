@@ -105,6 +105,17 @@ class Course(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     data_source: Mapped[str] = mapped_column(String(30), default="manual")
     external_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    faculty: Mapped[str | None] = mapped_column(String(120))  # for the weekly report, e.g. "Computer Science"
+    year: Mapped[int | None] = mapped_column(Integer)  # 1 = freshman, 2 = second year ...
+    group_name: Mapped[str | None] = mapped_column(String(60))  # e.g. "CS-101"
+
+
+class AppSetting(Base):
+    """Small key/value settings changed from the app, e.g. the main language of the reports."""
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[str] = mapped_column(String(500))
 
 
 class Enrollment(Base):
