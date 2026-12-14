@@ -101,6 +101,10 @@ class Settings(BaseSettings):
     # Load the vision models in the background when the server starts, so the first exam after a restart is
     # ready in about a second instead of ~9 s (measured on the Mac). Tests switch it off.
     preload_models: bool = True
+    # Full exam recording (camera stream copied as it is, for review and future training), per exam switch.
+    exam_record_video: bool = True
+    exam_recording_keep_days: int = 90
+    exam_recording_min_free_gb: float = 10.0
     exam_second_look: bool = True
     owl_model_dir: Path = Path("./models/owlv2")
     owl_threshold: float = 0.3

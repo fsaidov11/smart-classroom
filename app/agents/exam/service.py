@@ -152,6 +152,7 @@ class ExamAgent:
         self.engines: dict[int, ProctorEngine] = {}
         self.clips: dict[int, ClipRecorder] = {}
         self.live_state: dict[int, dict] = {}
+        self.full_recorders: dict = {}  # exam_id -> ExamRecorder (full camera recording)
         self._start_lock = threading.Lock()
 
     def start(self, exam_id: int, annotated_video: bool = False, checkin: bool = True) -> None:
@@ -211,6 +212,7 @@ class ExamAgent:
             clock = ex.recording_started_at if ex.video_path else None
             room_id = ex.classroom_id
             already_begun = ex.exam_begun_s is not None
+            record = bool(s.exam_record_video and ex.record_video and not ex.video_path)
         except Exception:
             if source is not None:
                 source.close()
@@ -345,6 +347,9 @@ class ExamAgent:
                 bus.publish(exam_id, "state", state)
 
         def finish(error, stopped):
+            full = self.full_recorders.pop(exam_id, None)
+            if full is not None:
+                full.stop()
             self._preview_frames.pop(exam_id, None)
             if writer is not None:
                 writer.close()
@@ -372,6 +377,11 @@ class ExamAgent:
 
         loop = FrameLoop(f"exam-{exam_id}", source, s.exam_sample_interval_s, duration * 60, step, finish)
         self.registry.start(key, loop)
+        if record:  # the whole exam, camera stream as it is (app/proctor/recording.py)
+            from app.proctor.recording import ExamRecorder, purge_old_recordings
+            purge_old_recordings(s.exam_recording_keep_days)
+            self.full_recorders[exam_id] = ExamRecorder(exam_id, cam_source,
+                                                        min_free_gb=s.exam_recording_min_free_gb).start()
 
     @staticmethod
     def _roster(db, ex, s):

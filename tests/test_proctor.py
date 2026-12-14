@@ -640,3 +640,25 @@ def test_a_running_loop_can_be_given_more_time():
     _t.sleep(0.1); lp.max_s += 0.4          # extended while running
     th.join(timeout=3)
     assert not th.is_alive() and _t.monotonic() - lp.started >= 0.65
+
+
+def test_exam_recorder_copies_a_stream_into_playable_pieces(tmp_path, monkeypatch):
+    import shutil as _sh, subprocess as _sp, time as _t
+    if not _sh.which("ffmpeg"):
+        import pytest; pytest.skip("ffmpeg not installed")
+    from app.proctor import recording
+    src = tmp_path / "cam.mp4"   # a 6 s test video stands in for the camera stream
+    _sp.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10", "-t", "6",
+             "-c:v", "libx264", "-g", "10", str(src)], check=True)
+    monkeypatch.setattr(recording, "recordings_dir", lambda: tmp_path / "rec")
+    monkeypatch.setattr(recording, "_stream_url", lambda s: str(src))
+    r = recording.ExamRecorder(99, "rtsp://cam", min_free_gb=0.001).start()
+    _t.sleep(4); r.stop()
+    files = recording.list_recordings(99)
+    assert files and files[0]["name"].startswith("exam_99_")
+    probe = _sp.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                     str(recording.exam_dir(99) / files[0]["name"])], capture_output=True, text=True)
+    assert float(probe.stdout.strip() or 0) > 1.0  # a piece that plays
+    old = recording.exam_dir(98); old.mkdir(parents=True); (old / "x.mp4").write_bytes(b"0" * 2048)
+    import os as _os; _os.utime(old / "x.mp4", (0, 0))
+    assert recording.purge_old_recordings(90) == 1 and recording.exam_dir(99).exists()

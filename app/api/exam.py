@@ -76,6 +76,7 @@ class ExamIn(BaseModel):
     rules: RulesIn = RulesIn()
     keep_evidence: bool = True
     evidence_retention_days: int | None = Field(None, ge=1, le=365)
+    record_video: bool = Field(True, description="record the whole exam (camera stream as it is) for review and future updates")
     video_path: str | None = Field(None, max_length=500, description="recorded video instead of the live camera")
     recording_started_at: datetime | None = None
 
@@ -103,6 +104,7 @@ def _exam_out(ex: ExamSession, running: bool) -> dict:
         "monitoring_started_at": ex.monitoring_started_at, "monitoring_ended_at": ex.monitoring_ended_at,
         "duration_minutes": ex.duration_minutes, "rules": json.loads(ex.rules), "keep_evidence": ex.keep_evidence,
         "evidence_retention_days": ex.evidence_retention_days, "samples": ex.samples, "last_error": ex.last_error,
+        "record_video": bool(ex.record_video), "recordings": _recordings_summary(ex.id),
         "video_path": ex.video_path, "recording_started_at": ex.recording_started_at,
         "has_video": bool(ex.annotated_video_path and Path(ex.annotated_video_path).exists()),
         "exam_begun_s": ex.exam_begun_s,
@@ -213,6 +215,32 @@ def extend(exam_id: int, body: ExtendIn | None = None, db: Session = Depends(get
         raise HTTPException(409, str(e))
     db.expire_all()
     return _exam_out(_exam(db, exam_id), agent.running(exam_id))
+
+
+def _recordings_summary(exam_id: int) -> dict:
+    from app.proctor.recording import list_recordings
+    files = list_recordings(exam_id)
+    return {"files": len(files), "size_mb": round(sum(f["size_mb"] for f in files), 1)}
+
+
+@router.get("/exams/{exam_id}/recordings")
+def recordings(exam_id: int, db: Session = Depends(get_db)):
+    """The exam's full recording: 10-minute pieces, oldest first."""
+    from app.proctor.recording import list_recordings
+    _exam(db, exam_id)
+    return [{**f, "url": f"/api/exams/{exam_id}/recordings/{f['name']}"} for f in list_recordings(exam_id)]
+
+
+@router.get("/exams/{exam_id}/recordings/{name}")
+def recording_file(exam_id: int, name: str, db: Session = Depends(get_db)):
+    from app.proctor.recording import exam_dir
+    _exam(db, exam_id)
+    if "/" in name or "\\" in name or ".." in name or not name.endswith(".mp4"):
+        raise HTTPException(404, "not found")
+    path = exam_dir(exam_id) / name
+    if not path.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type="video/mp4", filename=name)
 
 
 @router.get("/exams/{exam_id}/snapshot.jpg")

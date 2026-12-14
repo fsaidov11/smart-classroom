@@ -305,6 +305,7 @@ class ExamSession(Base):
     rules: Mapped[str] = mapped_column(Text)  # JSON ExamRules
     keep_evidence: Mapped[bool] = mapped_column(Boolean, default=True)
     evidence_retention_days: Mapped[int] = mapped_column(Integer, default=30)
+    record_video: Mapped[bool] = mapped_column(Boolean, default=True)  # full camera recording
     status: Mapped[ExamStatus] = mapped_column(Enum(ExamStatus), default=ExamStatus.scheduled)
     monitoring_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     monitoring_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

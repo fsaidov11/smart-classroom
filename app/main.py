@@ -73,6 +73,13 @@ async def lifespan(app: FastAPI):
                               partial(build_observer, include_body_pose=True, hand_scan=True),  # hands: photo posture, hidden hands, mouse vs phone
                               detail_observer_factory=partial(build_observer, include_body_pose=True, phone_detail=True, hand_scan=True))
     app.state.registry = registry
+    try:  # old exam recordings go after their keep time
+        from app.proctor.recording import purge_old_recordings
+        n_rec = purge_old_recordings(get_settings().exam_recording_keep_days)
+        if n_rec:
+            log.info("Removed %d old exam recording(s)", n_rec)
+    except Exception as exc:  # never block the start
+        log.warning("Recording purge skipped: %s", exc)
     if get_settings().preload_models:
         threading.Thread(target=_preload_models, name="preload-models", daemon=True).start()
     try:

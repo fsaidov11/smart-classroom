@@ -350,6 +350,7 @@
       <div class="g2"><label class="fl">Exam name<input class="f" name="exam_code" required placeholder="Databases midterm"></label><label class="fl">Room<select class="f" name="classroom_id" id="fRoom" required></select></label></div>
       <div class="g2"><label class="fl">Student list<select class="f" name="course_id" id="fCourse"></select></label><label class="fl">Mentor<input class="f" name="supervisor_name" id="fMentor" required></label></div>
       <div class="g2"><label class="fl">Length, minutes<input class="f" name="duration_minutes" type="number" value="90" min="1" max="480"></label><label class="fl">People in the room<input class="f" name="expected_people" type="number" min="0" placeholder="Students and mentors"></label></div>
+      <label class="t2" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" name="record_video" checked> Record the whole exam (kept 90 days, for review and future updates)</label>
       <details><summary class="t2" style="cursor:pointer">Use a recording instead of the camera</summary><label class="fl" style="margin-top:12px">Video file on this computer<input class="f" name="video_path" placeholder="/Users/…/exam.mp4"></label></details>
       <div class="err" id="examErr"></div>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Create exam</button></div>
@@ -483,7 +484,7 @@ async function beginExam() {
 const examType = ex => ((ex.rules || {}).policy || {}).exam_type === "pc_lab" ? "Computer lab exam" : "Paper exam";
 function renderExam() {
   const ex = S.exam, pend = S.alerts.filter(a => a.status === "pending").length;
-  $("main").innerHTML = `<div class="page-head"><div><h1>${esc(ex.exam_code)}</h1><div class="sub">${esc(roomName(ex.classroom_id))} · ${examType(ex)} · Mentor ${esc(ex.supervisor_name)}${ex.last_error && !ex.running ? ` · <span style="color:var(--red)">${esc(ex.last_error)}</span>` : ""}</div></div><span class="sp"></span>
+  $("main").innerHTML = `<div class="page-head"><div><h1>${esc(ex.exam_code)}</h1><div class="sub">${esc(roomName(ex.classroom_id))} · ${examType(ex)} · Mentor ${esc(ex.supervisor_name)}${ex.last_error && !ex.running ? ` · <span style="color:var(--red)">${esc(ex.last_error)}</span>` : ""}${ex.running && ex.record_video && !ex.video_path ? ` · <span class="rec">Recording</span>` : ""}</div></div><span class="sp"></span>
       <div class="no-print" style="display:flex;gap:8px">${ex.running ? `${phase() === "checkin" ? `<button class="btn primary" id="beginBtn">Start the exam</button>` : ""}<button class="btn stop" id="stopBtn">End exam</button>`
         : ex.status === "ended" ? "" : `<button class="btn primary" id="startBtn">${ex.course_id && ex.exam_begun_s == null ? "Start check-in" : "Start monitoring"}</button>`}</div></div>
     <div id="endWarn" class="no-print"></div>
@@ -851,6 +852,17 @@ async function paneReport() {
   $("repRank").innerHTML = rr.length ? rankHTML(rr, 12) : `<div class="fine">No one yet</div>`;
   $("repRank").querySelectorAll("[data-p]").forEach(b => b.onclick = () => { location.hash = `#/exam/${S.exam.id}/students/${b.dataset.p}`; });
   bindEv($("pane"));
+  renderRecordings(ex);
+}
+async function renderRecordings(ex) {
+  const files = await api(`/exams/${ex.id}/recordings`).catch(() => []);
+  if (!files.length) return;
+  const gb = files.reduce((t, f) => t + f.size_mb, 0) / 1000;
+  const box = document.createElement("div");
+  box.className = "card no-print"; box.style.marginTop = "20px";
+  box.innerHTML = `<div class="card-h" style="padding-bottom:8px"><h2>Exam recording</h2><span class="sp"></span><span class="t3" style="font-size:12px">${plural(files.length, "piece", "pieces")} of up to 10 min · ${gb >= 1 ? gb.toFixed(1) + " GB" : Math.round(gb * 1000) + " MB"} · kept 90 days</span></div>
+    <div class="mini-list">${files.map(f => `<div><span class="tc t3" style="font-size:12px;width:130px">${esc(new Date(f.modified).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }))}</span><span>${esc(f.name)}</span><a class="link" style="margin-left:auto" href="${media(f.url)}" download>Download</a></div>`).join("")}</div>`;
+  $("pane").appendChild(box);
 }
 
 /* ------------------------------------------------------------------ students */
@@ -1168,7 +1180,7 @@ $("newExam").onclick = () => newExam();
 $("examForm").addEventListener("submit", async e => {
   e.preventDefault(); const f = new FormData(e.target), g = k => (f.get(k) || "").toString().trim();
   const body = { exam_code: g("exam_code"), classroom_id: +g("classroom_id"), course_id: g("course_id") ? +g("course_id") : null, supervisor_name: g("supervisor_name"),
-    duration_minutes: +g("duration_minutes") || 90, video_path: g("video_path") || null, keep_evidence: true,
+    duration_minutes: +g("duration_minutes") || 90, video_path: g("video_path") || null, keep_evidence: true, record_video: f.get("record_video") === "on",
     rules: { expected_people: g("expected_people") ? +g("expected_people") : null, policy: { exam_type: ETYPE } } };
   try { const ex = await api("/exams", { json: body }); $("examDlg").close(); e.target.reset(); localStorage.setItem("px_name", body.supervisor_name); await refreshLists(); location.hash = `#/exam/${ex.id}/live`; }
   catch (err) { $("examErr").textContent = err.message; }
