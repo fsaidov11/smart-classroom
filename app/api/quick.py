@@ -63,9 +63,13 @@ def running_class(db: Session, agent, room_id: int) -> dict | None:
     return None
 
 
-@router.post("/rooms/{room_id}/start", status_code=201)
-def quick_start(room_id: int, body: QuickStartIn, db: Session = Depends(get_db), role: str = Depends(current_role),
-                exam_agent=Depends(get_exam), activity_agent=Depends(get_activity)):
+class RoomBusy(Exception):
+    pass
+
+
+def start_in_room(db: Session, room_id: int, mode: str, *, mentor: str, course_id: int | None, minutes: int | None,
+                  exam_agent, activity_agent, title: str | None = None) -> dict:
+    """Start an exam or a general class in a room now (one-click start and the schedule use this)."""
     room = db.get(Classroom, room_id)
     if room is None:
         raise HTTPException(404, "room not found")
@@ -73,20 +77,19 @@ def quick_start(room_id: int, body: QuickStartIn, db: Session = Depends(get_db),
         raise HTTPException(409, "this room has no camera")
     for ex in db.scalars(select(ExamSession).where(ExamSession.classroom_id == room_id, ExamSession.status == ExamStatus.monitoring)):
         if exam_agent.running(ex.id) and not ex.video_path:
-            raise HTTPException(409, f"an exam is already running in {room.name}: {ex.exam_code}")
+            raise RoomBusy(f"an exam is already running in {room.name}: {ex.exam_code}")
     if running_class(db, activity_agent, room_id):
-        raise HTTPException(409, f"a class is already running in {room.name}")
+        raise RoomBusy(f"a class is already running in {room.name}")
     now = datetime.now(timezone.utc)
     local = datetime.now().strftime("%d %b %H:%M")
-    course = db.get(Course, body.course_id) if body.course_id else _room_course(db, room)
-    mentor = (body.mentor or "").strip() or {"admin": "Admin", "supervisor": "Mentor", "teacher": "Teacher"}.get(role, "Mentor")
+    course = db.get(Course, course_id) if course_id else _room_course(db, room)
 
-    if body.mode == "exam":
+    if mode == "exam":
         from app.api.exam import ExamIn, RulesIn, create_exam
         exam_type = "pc_lab" if "lab" in (room.name or "").lower() else "paper"
-        out = create_exam(ExamIn(exam_code=f"{room.name} · {local}"[:50], classroom_id=room.id,
+        out = create_exam(ExamIn(exam_code=(title or f"{room.name} · {local}")[:50], classroom_id=room.id,
                                  course_id=course.id if course else None, supervisor_name=mentor[:200],
-                                 duration_minutes=body.minutes or 180, rules=RulesIn(policy={"exam_type": exam_type})), db)
+                                 duration_minutes=minutes or 180, rules=RulesIn(policy={"exam_type": exam_type})), db)
         try:
             exam_agent.start(out["id"], annotated_video=False, checkin=False)   # just start: no check-in step
         except ExamModelError as e:
@@ -98,12 +101,24 @@ def quick_start(room_id: int, body: QuickStartIn, db: Session = Depends(get_db),
 
     if course is None:
         course = _general_course(db, room)
-    cs = ClassSession(course_id=course.id, classroom_id=room.id, title=f"{room.name} · class {local}", scheduled_start=now)
+    cs = ClassSession(course_id=course.id, classroom_id=room.id, title=(title or f"{room.name} · class {local}")[:200],
+                      scheduled_start=now)
     db.add(cs)
     db.commit()
-    minutes = min(body.minutes or get_settings().activity_max_minutes, get_settings().activity_max_minutes)
+    minutes = min(minutes or get_settings().activity_max_minutes, get_settings().activity_max_minutes)
     try:
         activity_agent.start(cs.id, minutes, 60)
     except ActivityError as e:
         raise HTTPException(409, str(e)) from None
     return {"mode": "class", "id": cs.id, "url": f"#/lessons/{cs.id}/activity", "name": cs.title, "course": course.name}
+
+
+@router.post("/rooms/{room_id}/start", status_code=201)
+def quick_start(room_id: int, body: QuickStartIn, db: Session = Depends(get_db), role: str = Depends(current_role),
+                exam_agent=Depends(get_exam), activity_agent=Depends(get_activity)):
+    mentor = (body.mentor or "").strip() or {"admin": "Admin", "supervisor": "Mentor", "teacher": "Teacher"}.get(role, "Mentor")
+    try:
+        return start_in_room(db, room_id, body.mode, mentor=mentor, course_id=body.course_id, minutes=body.minutes,
+                             exam_agent=exam_agent, activity_agent=activity_agent)
+    except RoomBusy as e:
+        raise HTTPException(409, str(e)) from None

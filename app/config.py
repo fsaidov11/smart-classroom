@@ -101,6 +101,7 @@ class Settings(BaseSettings):
     # Load the vision models in the background when the server starts, so the first exam after a restart is
     # ready in about a second instead of ~9 s (measured on the Mac). Tests switch it off.
     preload_models: bool = True
+    run_scheduler: bool = True  # start scheduled exams and classes on time
     # Full exam recording (camera stream copied as it is, for review and future training), per exam switch.
     exam_record_video: bool = True
     exam_recording_keep_days: int = 90

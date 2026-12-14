@@ -383,3 +383,22 @@ class Member(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ScheduleItem(Base):
+    """An exam or a general class that starts by itself in a room at a set time (once, or on set weekdays)."""
+    __tablename__ = "schedule_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    classroom_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # exam | class
+    title: Mapped[str] = mapped_column(String(120))
+    course_id: Mapped[int | None] = mapped_column(Integer)
+    mentor: Mapped[str] = mapped_column(String(200), default="Mentor")
+    start_local: Mapped[datetime] = mapped_column(DateTime)  # first (or only) start, local time of the server
+    minutes: Mapped[int] = mapped_column(Integer, default=90)
+    weekdays: Mapped[str] = mapped_column(String(20), default="")  # "" = once; "0,2" = every Monday and Wednesday
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_run_date: Mapped[str | None] = mapped_column(String(10))  # yyyy-mm-dd of the last start
+    last_result: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -112,6 +112,17 @@ class GazeAnalyzer:
                     and p.face_box[2] - p.face_box[0] >= self.MIN_FACE_PX and (p.face_det_score or 0.6) >= 0.5)
         measured = [p for p in obs.persons if ok(p)]
         live = {p.track_id for p in obs.persons}
+        # The class's usual direction (paper exams: everyone faces the board). A student who sits turned to a
+        # neighbour the whole exam has that as "his own usual", and his own baseline would never see it
+        # (room 403, 15 Dec: one student at -70 deg all exam while the class faced -35 deg).
+        room = self.__dict__.setdefault("_room_yaw", deque(maxlen=1500))
+        for p in measured:
+            room.append((obs.t, p.track_id, p.yaw))
+        while room and obs.t - room[0][0] > 90:
+            room.popleft()
+        room_med = None
+        if getattr(pol, "exam_type", "paper") != "pc_lab" and len(room) >= 30 and len({x[1] for x in room}) >= 3:
+            room_med = statistics.median(x[2] for x in room)
         for p in obs.persons:
             g = self.g.setdefault(p.track_id, _G())
             if not ok(p):
@@ -127,6 +138,8 @@ class GazeAnalyzer:
             if g.n < self.WARMUP or obs.t - g.first_t < self.WARMUP_S:
                 continue
             by, bp = statistics.median(g.yaw_hist), statistics.median(g.pit_hist)
+            if room_med is not None and abs(by - room_med) > 20:
+                by = room_med  # turned away from the class all along: measure against the class
             g.recent.append((p.yaw - by, p.pitch - bp))
             dy = statistics.median(x[0] for x in g.recent)
             dp = statistics.median(x[1] for x in g.recent)

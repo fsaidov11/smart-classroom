@@ -338,6 +338,7 @@
       <a class="nav" href="#/rooms" data-nav="rooms"><svg class="i"><use href="#i-cam"/></svg>Rooms<span class="n" id="nRooms"></span></a>
       <a class="nav" href="#/lessons" data-nav="lessons"><svg class="i"><use href="#i-book"/></svg>Lessons</a>
       <a class="nav" href="#/students" data-nav="students"><svg class="i"><use href="#i-users"/></svg>Students</a>
+      <a class="nav" href="#/schedule" data-nav="schedule"><svg class="i"><use href="#i-book"/></svg>Schedule</a>
       <a class="nav" href="#/criteria" data-nav="criteria"><svg class="i"><use href="#i-list"/></svg>Criteria</a>
       <a class="nav" href="#/settings" data-nav="settings" id="navSettings"><svg class="i"><use href="#i-cog"/></svg>Settings</a>
     </nav>
@@ -512,7 +513,50 @@ function route() {
   if (page === "lessons") return pageLessons();
   if (page === "settings") return pageSettings();
   if (page === "criteria") return pageCriteria();
+  if (page === "schedule") return pageSchedule();
   return pageRooms();
+}
+
+/* ------------------------------------------------------------------ schedule */
+const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+async function pageSchedule() {
+  const items = await api("/schedule");
+  const today = new Date(), pad = n => String(n).padStart(2, "0");
+  const dstr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const when = iso => { if (!iso) return "—"; const d = new Date(iso); return d.toLocaleDateString([], { weekday: "short", day: "2-digit", month: "short" }) + " " + iso.slice(11, 16); };
+  $("main").innerHTML = `<div class="page-head"><div><h1>Schedule</h1><div class="sub">Exams and classes start by themselves on time and end after their length</div></div></div>
+    <div class="card"><div class="card-h" style="padding-bottom:8px"><h2>Planned</h2><span class="sp"></span><span class="t3 mono" style="font-size:12px">${items.length}</span></div>
+      <div class="mini-list">${items.length ? items.map(it => `<div${it.active ? "" : ' style="opacity:.55"'}><span class="dot ${it.kind === "exam" ? "high" : "info"}"></span>
+        <span style="min-width:0"><b style="font-weight:500">${esc(it.title)}</b><br><small class="t3">${it.kind === "exam" ? "Exam" : "Class"} · ${esc(it.room)} · ${it.time}–${it.end_time} · ${esc(it.repeat)}${it.last_result ? " · " + esc(it.last_result) : ""}</small></span>
+        <span class="t2" style="margin-left:auto;font-size:13px;white-space:nowrap">${it.active ? "Next: " + when(it.next) : "Paused"}</span>
+        ${it.kind === "class" ? `<button class="link" style="font-size:13px" data-after="${it.id}">Exam right after</button>` : ""}
+        <button class="link" style="font-size:13px" data-tog="${it.id}">${it.active ? "Pause" : "Resume"}</button><button class="link" style="font-size:13px;color:var(--red)" data-del="${it.id}">Remove</button></div>`).join("")
+        : `<div class="t3" style="font-size:13px">Nothing planned yet. Add a class or an exam below.</div>`}</div></div>
+    <div class="card" style="margin-top:20px"><div class="card-h" style="padding-bottom:8px"><h2>Add</h2></div>
+      <form id="schedForm" style="display:grid;gap:12px;padding:0 20px 20px">
+        <div class="g2"><label class="fl">What<select class="f" name="kind"><option value="class">Class (behaviour ratings)</option><option value="exam">Exam (cheating events)</option></select></label>
+          <label class="fl">Title<input class="f" name="title" required placeholder="Algebra, group 7A"></label></div>
+        <div class="g2"><label class="fl">Room<select class="f" name="room">${S.rooms.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select></label>
+          <label class="fl">Teacher or mentor<input class="f" name="mentor" placeholder="Name"></label></div>
+        <div class="g2"><label class="fl">First day<input class="f" type="date" name="date" value="${dstr}" required></label>
+          <div class="g2"><label class="fl">Starts at<input class="f" type="time" name="time" value="09:00" required></label><label class="fl">Length, minutes<input class="f" type="number" name="minutes" value="80" min="5" max="480"></label></div></div>
+        <div class="fl">Repeat every week on (none ticked = once)<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px">${WD.map((d, i) => `<label class="t2" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="wd" value="${i}">${d}</label>`).join("")}</div></div>
+        <label class="t2" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="after"> Add an exam right after this class (same room, starts when the class ends), length <input class="f" type="number" name="after_minutes" value="60" min="5" max="480" style="width:90px;height:32px"> min</label>
+        <div><button class="btn primary">${icon("plus")}Add to the schedule</button> <span class="t3" id="schedErr" style="font-size:13px"></span></div>
+      </form></div>`;
+  $("schedForm").onsubmit = async ev => {
+    ev.preventDefault(); const f = new FormData(ev.target);
+    const body = { kind: f.get("kind"), title: f.get("title"), classroom_id: +f.get("room"), mentor: f.get("mentor") || null,
+      start_local: `${f.get("date")}T${f.get("time")}`, minutes: +f.get("minutes") || 80, weekdays: f.getAll("wd").map(Number) };
+    try {
+      const it = await api("/schedule", { json: body });
+      if (f.get("after") && body.kind === "class") await api(`/schedule/${it.id}/exam-after?minutes=${+f.get("after_minutes") || 60}`, { method: "POST" });
+      toast("Added to the schedule", `${body.title} · ${f.get("time")}${f.get("after") && body.kind === "class" ? " + exam right after" : ""}`, "info"); pageSchedule();
+    } catch (e) { $("schedErr").textContent = e.message; }
+  };
+  document.querySelectorAll("[data-after]").forEach(b => b.onclick = async () => { const m = prompt("Exam length, minutes", "60"); if (!m) return; try { await api(`/schedule/${b.dataset.after}/exam-after?minutes=${+m || 60}`, { method: "POST" }); toast("Exam added", "It starts when the class ends", "info"); pageSchedule(); } catch (e) { toast("Not added", e.message, "high"); } });
+  document.querySelectorAll("[data-tog]").forEach(b => b.onclick = async () => { await api(`/schedule/${b.dataset.tog}/toggle`, { method: "POST" }).catch(() => {}); pageSchedule(); });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (!confirm("Remove it from the schedule?")) return; await api(`/schedule/${b.dataset.del}`, { method: "DELETE" }).catch(() => {}); pageSchedule(); });
 }
 
 /* ------------------------------------------------------------------ rooms */

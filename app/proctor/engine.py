@@ -161,6 +161,8 @@ class ProctorEngine:
         cands += self._stood_up(obs)
         cands += self._unnatural(obs)
         cands += self._hands_at_head(obs)
+        cands += self._hand_on_face(obs)
+        cands += self._one_hand_hidden(obs)
         cands += self._talking(obs)
         photos = self._photos(obs)
         # the red flag says it all: no plain "phone visible" for the same person for a minute after it
@@ -378,67 +380,72 @@ class ProctorEngine:
         out += self._bowed_still(obs, last)
         return out
 
-    @staticmethod
-    def _is_up(p) -> bool | None:
-        """Standing, from the box shape: from a ceiling camera a seated student's box (body above the desk) is
-        0.85-1.45 times taller than wide, a standing one 2.1-2.6 (room 404, 14 Dec). The pose model's own
-        standing check needs the knees, which desks hide (it answered for 1 person in 10)."""
-        w, h = p.box[2] - p.box[0], p.box[3] - p.box[1]
-        if w < 20 or h < 40:
-            return None
-        r = h / w
-        if p.standing is True or r >= 1.9:
-            return True
-        if r <= 1.6:
-            return False
-        return None
+    def _is_up(self, p) -> bool:
+        """Standing now (from _stood_up's seated baseline)."""
+        return bool(self.__dict__.get("_up_now", {}).get(p.track_id))
 
     def _stood_up(self, obs: FrameObservation) -> list[AlertCandidate]:
-        """Nobody stands during an exam. Raised for someone who sat in a seat for 20 s or more and then stands for
-        3 s; the mentor walking around never sat, so is not raised. A student standing up often gets a new
-        track (the box changes shape), so seats remember who sat there."""
-        if "stood_up" in self.blocked:
-            return []
-        seats = self.__dict__.setdefault("_seats", [])  # [box, tid, seated_s, last_t, last_event_t]
-        up = self.__dict__.setdefault("_up_since", {})
+        """Nobody stands during an exam. Each student's seated position is learned once they sit still for 20 s
+        (box top and height); standing = the top rising by 45% of that seated height, with a taller box, for 3 s. Box SHAPE does not
+        work: from room 403's corner camera a seated student near it is 2.2x taller than wide. A mentor walking
+        around never sits still, so never gets a seat. A student who gets a new track while standing up takes
+        over the seat they just left."""
+        hist = self.__dict__.setdefault("_st_hist", {})   # tid -> [(t, top, h, cx, w)]
+        seats = self.__dict__.setdefault("_seats", {})     # tid -> {top, h, box, last_t, ev}
+        since = self.__dict__.setdefault("_up_since", {})
+        up_now: dict[int, bool] = {}
+        live = {p.track_id for p in obs.persons}
         out = []
-        dt = 0.5 if not hasattr(self, "_seat_prev_t") else max(0.0, min(2.0, obs.t - self._seat_prev_t))
-        self._seat_prev_t = obs.t
-        live_up = set()
+        # a shift everyone shares is the camera (moved, zoomed), not a student standing up
+        shifts = [(q.box[1] - seats[q.track_id]["top"]) / seats[q.track_id]["h"] for q in obs.persons if q.track_id in seats]
+        common = statistics.median(shifts) if len(shifts) >= 3 else 0.0
         for p in obs.persons:
-            u = self._is_up(p)
-            if u is False:
-                seat = next((s for s in seats if s[1] == p.track_id), None)
-                if seat is None:
-                    seat = next((s for s in seats if _overlap_frac(p.box, s[0]) > 0.6 and obs.t - s[3] > 5), None)
-                if seat is None:
-                    seat = [p.box, p.track_id, 0.0, obs.t, -1e9]
-                    seats.append(seat)
-                seat[0] = tuple(0.8 * a + 0.2 * b for a, b in zip(seat[0], p.box))
-                seat[1], seat[2], seat[3] = p.track_id, seat[2] + dt, obs.t
-            elif u is True:
-                live_up.add(p.track_id)
-                start = up.setdefault(p.track_id, obs.t)
-                if obs.t - start < 3.0:
-                    continue
-                # the seat this person rose from: same track, or a seat under the lower part of the box
-                x1, y1, x2, y2 = p.box
-                low = (x1, y1 + 0.4 * (y2 - y1), x2, y2)
-                seat = next((s for s in seats if s[1] == p.track_id and s[2] >= 20), None) or next(
-                    (s for s in seats if s[2] >= 20 and obs.t - s[3] <= 15 and _overlap_frac(s[0], low) > 0.3), None)
-                if seat is None or obs.t - seat[4] < 120:
-                    continue
-                seat[4] = obs.t
-                self._flag(p.track_id, "standing", obs.t, 4)
+            x1, y1, x2, y2 = p.box
+            h, w = y2 - y1, x2 - x1
+            if h < 30 or w < 15:
+                continue
+            hh = [x for x in hist.get(p.track_id, []) if obs.t - x[0] <= 180] + [(obs.t, y1, h, (x1 + x2) / 2, w)]
+            hist[p.track_id] = hh
+            seat = seats.get(p.track_id)
+            old = [x for x in hh if obs.t - x[0] > 6]
+            if len(old) >= 12 and old[-1][0] - old[0][0] >= 20:
+                mw = statistics.median(x[4] for x in old)
+                still = (statistics.pstdev([x[3] for x in old]) <= 0.15 * mw
+                         and statistics.pstdev([x[1] for x in old]) <= 0.12 * statistics.median(x[2] for x in old))
+                if still:
+                    seat = seats[p.track_id] = {"top": statistics.median(x[1] for x in old),
+                                                "h": statistics.median(x[2] for x in old), "box": p.box,
+                                                "last_t": obs.t, "ev": (seat or {}).get("ev", -1e9)}
+            if seat is None:  # a new track: the seat of a student who just vanished right here
+                for tid, st in seats.items():
+                    if tid not in live and obs.t - st["last_t"] <= 20 and _overlap_frac(st["box"], p.box) > 0.3:
+                        seat = seats[p.track_id] = dict(st); break
+            if seat is None:
+                continue
+            # standing up raises the head by about half the seated height and shows the legs (a taller box);
+            # sitting up straight after hunching over the desk raises it ~30% and does not (demo video)
+            risen = (y1 - seat["top"]) / seat["h"] - common < -0.45 and h >= 1.15 * seat["h"]
+            if not risen:
+                seat["last_t"], seat["box"] = obs.t, p.box
+                since.pop(p.track_id, None)
+                continue
+            up_now[p.track_id] = True
+            start = since.setdefault(p.track_id, obs.t)
+            self._flag(p.track_id, "standing", obs.t, 4)
+            if obs.t - start >= 3.0 and obs.t - seat["ev"] >= 120 and "stood_up" not in self.blocked:
+                seat["ev"] = obs.t
+                for st in seats.values():  # the seat it came from shares the cooldown
+                    if st is not seat and _overlap_frac(st["box"], seat["box"]) > 0.5:
+                        st["ev"] = obs.t
                 cat, sev, wt, _ = EVENT_TYPES["stood_up"]
-                who = seat[1] if self.book.identity(seat[1]).student_id is not None else p.track_id
                 out.append(AlertCandidate(
-                    "stood_up", f"t{who}", obs.t, 0.7,
-                    f"Stood up from the seat for {obs.t - start:.0f} s during the exam (sat there {seat[2] / 60:.1f} min before).",
-                    [p.box], who, cat, sev, wt))
-        for tid in [t for t in up if t not in live_up]:
-            del up[tid]
-        seats[:] = [s for s in seats if obs.t - s[3] <= 600][-200:]
+                    "stood_up", f"t{p.track_id}", obs.t, 0.7,
+                    f"Stood up from the seat for {obs.t - start:.0f} s during the exam.", [p.box], p.track_id, cat, sev, wt))
+        for tid in [t for t in hist if t not in live and obs.t - hist[t][-1][0] > 60]:
+            del hist[tid]
+        for tid in [t for t in since if t not in live]:
+            del since[tid]
+        self._up_now = up_now
         return out
 
     def _unnatural(self, obs: FrameObservation) -> list[AlertCandidate]:
@@ -451,7 +458,7 @@ class ProctorEngine:
         last = self.__dict__.setdefault("_lean_last", {})
         out = []
         for p in obs.persons:
-            if p.kp is None or self._is_up(p) is True:
+            if p.kp is None or self._is_up(p):
                 continue
             b = head_bow(p.kp)
             if b is None:
@@ -501,7 +508,7 @@ class ProctorEngine:
         out = []
         out += self._face_covered(obs, last)
         for p in obs.persons:
-            if p.kp is None or self._is_up(p) is True:
+            if p.kp is None or self._is_up(p):
                 continue
             g = self.gaze.g.get(p.track_id)
             base = statistics.median(g.pit_hist) if g is not None and len(g.pit_hist) >= 8 else None
@@ -525,6 +532,96 @@ class ProctorEngine:
             del hist[tid]
         return out
 
+    @staticmethod
+    def _head_point(p):
+        """Head position and shoulder width; when the pose cannot see the head, the face or the top of the box."""
+        from app.vision.pose import head_bow
+        hb = head_bow(p.kp) if p.kp is not None else None
+        if hb is not None:
+            return hb[1], hb[2], hb[3]
+        x1, y1, x2, y2 = p.box
+        if p.face_box is not None:
+            return (p.face_box[0] + p.face_box[2]) / 2, (p.face_box[1] + p.face_box[3]) / 2, 0.35 * (x2 - x1)
+        return (x1 + x2) / 2, y1 + 0.15 * (y2 - y1), 0.35 * (x2 - x1)
+
+    def _hand_on_face(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """A hand held still on the face for 8 s with the head down or the face hidden, whatever the other hand
+        does (room 403: a student held his head in one hand while the other lay on the desk; the older rule read
+        that other hand as writing). A writing hand moves; a hand that hides the face stays put."""
+        if "head_hands" in self.blocked:
+            return []
+        from app.vision.pose import wrists
+        hist = self.__dict__.setdefault("_hof_hist", {})  # tid -> [(t, wx, wy, sw, hidden_or_down)]
+        last = self.__dict__.setdefault("_hah_last", {})
+        out = []
+        for p in obs.persons:
+            if p.kp is None or self._is_up(p):
+                continue
+            hx, hy, sw = self._head_point(p)
+            near = [w for w in wrists(p.kp, 0.3) if abs(w[0] - hx) <= 0.45 * sw and -0.6 * sw <= w[1] - hy <= 0.45 * sw]
+            h = [x for x in hist.get(p.track_id, []) if obs.t - x[0] <= 12]
+            if near:
+                w = min(near, key=lambda q: (q[0] - hx) ** 2 + (q[1] - hy) ** 2)
+                low = p.face_box is None or (p.pitch is not None and p.pitch <= -20)
+                h.append((obs.t, w[0], w[1], sw, low))
+            hist[p.track_id] = h
+            win = [x for x in h if obs.t - x[0] <= 8]
+            if not near or len(win) < 5 or obs.t - win[0][0] < 7.0:
+                continue
+            msw = statistics.median(x[3] for x in win)
+            moved = (max(x[1] for x in win) - min(x[1] for x in win) + max(x[2] for x in win) - min(x[2] for x in win)) / msw
+            if moved > 0.35 or sum(x[4] for x in win) < 0.5 * len(win):
+                continue
+            self._flag(p.track_id, "hands at head", obs.t, 3)
+            if obs.t - last.get(p.track_id, -1e9) < 90:
+                continue
+            last[p.track_id] = obs.t
+            cat, sev, wt, _ = EVENT_TYPES["head_hands"]
+            out.append(AlertCandidate(
+                "head_hands", f"t{p.track_id}", obs.t, 0.5,
+                f"Head down with a hand held still on the face for {obs.t - win[0][0]:.0f} s, the face hidden. A phone "
+                f"can be held like this; the second look checked the hands. Watch the clip.", [p.box], p.track_id, cat, sev, wt))
+        for tid in [t for t in hist if not hist[t] or obs.t - hist[t][-1][0] > 15]:
+            del hist[tid]
+        return out
+
+    def _one_hand_hidden(self, obs: FrameObservation) -> list[AlertCandidate]:
+        """One hand kept out of sight below the desk for 20 s while the other is on the desk and the head is down:
+        the way a phone in the lap is used with one hand. A watch signal: some students rest a hand in the lap."""
+        if "one_hand_hidden" in self.blocked:
+            return []
+        hist = self.__dict__.setdefault("_ohh_hist", {})  # tid -> [(t, on)]
+        last = self.__dict__.setdefault("_ohh_last", {})
+        out = []
+        for p in obs.persons:
+            if p.kp is None or self._is_up(p):
+                continue
+            c1, c2 = float(p.kp[9][2]), float(p.kp[10][2])
+            if min(c1, c2) >= 0.15 or max(c1, c2) < 0.4 or float(min(p.kp[5][2], p.kp[6][2])) < 0.3:
+                on = False  # both hands seen, both hidden, or the body itself not seen
+            else:
+                g = self.gaze.g.get(p.track_id)
+                base = statistics.median(g.pit_hist) if g is not None and len(g.pit_hist) >= 8 else None
+                on = (p.pitch is not None and (p.pitch <= -25 or (base is not None and p.pitch - base <= -10))) \
+                    or p.face_box is None
+            h = [x for x in hist.get(p.track_id, []) if obs.t - x[0] <= 25] + [(obs.t, on)]
+            hist[p.track_id] = h
+            win = [x for x in h if obs.t - x[0] <= 20]
+            if not on or len(win) < 10 or obs.t - win[0][0] < 19 or sum(x[1] for x in win) < 0.8 * len(win):
+                continue
+            self._flag(p.track_id, "hand hidden", obs.t, 3)
+            if obs.t - last.get(p.track_id, -1e9) < 120:
+                continue
+            last[p.track_id] = obs.t
+            cat, sev, wt, _ = EVENT_TYPES["one_hand_hidden"]
+            out.append(AlertCandidate(
+                "one_hand_hidden", f"t{p.track_id}", obs.t, 0.45,
+                "One hand kept below the desk, out of sight, for 20 s while looking down; the other hand on the desk. "
+                "A phone in the lap is often used like this. Watch the clip.", [p.box], p.track_id, cat, sev, wt))
+        for tid in [t for t in hist if obs.t - hist[t][-1][0] > 30]:
+            del hist[tid]
+        return out
+
     def _face_covered(self, obs: FrameObservation, last: dict) -> list[AlertCandidate]:
         """The same posture when the body pose cannot see it: with a hood and both hands over the head the pose
         model finds no head or wrists (room 404, 14 Dec). What remains is the face: clearly visible before
@@ -532,14 +629,15 @@ class ProctorEngine:
         fh = self.__dict__.setdefault("_face_hist", {})  # tid -> [(t, face_ok)]
         out = []
         for p in obs.persons:
-            ok = p.face_box is not None and p.face_box[2] - p.face_box[0] >= 28
-            h = [x for x in fh.get(p.track_id, []) if obs.t - x[0] <= 90] + [(obs.t, ok)]
+            seen = p.face_box is not None
+            ok = seen and p.face_box[2] - p.face_box[0] >= 28
+            h = [x for x in fh.get(p.track_id, []) if obs.t - x[0] <= 90] + [(obs.t, ok, seen)]
             fh[p.track_id] = h
-            if ok or self._is_up(p) is True:
+            if seen or self._is_up(p):
                 continue
             recent = [x for x in h if obs.t - x[0] <= 15]
             before = [x for x in h if 15 < obs.t - x[0] <= 90]
-            if len(recent) < 6 or recent[-1][0] - recent[0][0] < 14 or sum(x[1] for x in recent) > 0.1 * len(recent):
+            if len(recent) < 6 or recent[-1][0] - recent[0][0] < 14 or sum(x[2] for x in recent) > 0.1 * len(recent):
                 continue
             if len(before) < 10 or sum(x[1] for x in before) < 0.6 * len(before):
                 continue  # a face that was never clearly seen (back row, small) proves nothing
@@ -625,9 +723,15 @@ class ProctorEngine:
             b = g.get(a.target_tid)
             mutual = (b is not None and b.run_start is not None and b.cls in ("left", "right") and b.target_tid == p.track_id)
             speaking = self._speaking(p.track_id) or (b is not None and self._speaking(a.target_tid))
-            if not (mutual or speaking):
-                continue
             pair = tuple(sorted((p.track_id, a.target_tid)))
+            mut = self.__dict__.setdefault("_mutual_last", {})
+            if mutual:
+                mut[pair] = obs.t
+            # a conversation: they turned to each other, and one keeps turned to the other (glances back are short
+            # at a distance where lips are too small to see: room 403, faces ~29 px)
+            ongoing = obs.t - mut.get(pair, -1e9) <= 20
+            if not (mutual or speaking or ongoing):
+                continue
             if pair in active:
                 continue
             active.add(pair)
@@ -646,7 +750,11 @@ class ProctorEngine:
                     f"{self.name_of(pair[0])} and {self.name_of(pair[1])} were talking ({why}) for "
                     f"{obs.t - start:.0f} s or more.", boxes, p.track_id, cat, sev, wt,
                     also=[t for t in pair if t != p.track_id]))
-        self._talk_start = {k: v for k, v in self._talk_start.items() if k in active}
+        seen = self.__dict__.setdefault("_talk_seen", {})
+        for k in active:
+            seen[k] = obs.t
+        # a pause of up to 6 s (looking at the paper between sentences) does not end the conversation
+        self._talk_start = {k: v for k, v in self._talk_start.items() if k in active or obs.t - seen.get(k, -1e9) <= 6}
         return out
 
     def _photos(self, obs: FrameObservation) -> list[AlertCandidate]:

@@ -112,7 +112,7 @@ def test_seat_memory_restores_name_when_the_track_id_changes():
 
 def test_lab_student_facing_own_screen_at_a_sharp_angle_is_never_flagged():
     """Live run 11 Dec: in the lab everyone faces a different wall; the room average made them 'look behind'."""
-    eng = engine()
+    eng = engine(exam_type="pc_lab")
     frames = [[person(1, 100, yaw=70), person(2, 300, yaw=-65), person(3, 500, yaw=0)]] * 240  # 2 minutes
     assert run(eng, frames)[0] == []
 
@@ -470,9 +470,9 @@ def _box_person(tid, box):
 def test_a_student_who_sat_and_stands_up_is_raised_but_the_walking_mentor_is_not():
     eng = engine()
     out = []
-    for i in range(70):  # 35 s
+    for i in range(110):  # 55 s
         t = i * 0.5
-        student = _box_person(3, (400, 300, 500, 420)) if t < 26 else _box_person(9, (395, 160, 505, 420))  # tall: up
+        student = _box_person(3, (400, 300, 500, 420)) if t < 40 else _box_person(9, (395, 160, 505, 420))  # head up
         mentor = _box_person(7, (800 + 10 * i, 100, 880 + 10 * i, 300))  # always standing, walking
         out += eng.update(FrameObservation(t, 1920, 1080, [student, mentor]))[0]
     hits = [c for c in out if c.type == "stood_up"]
@@ -662,3 +662,52 @@ def test_exam_recorder_copies_a_stream_into_playable_pieces(tmp_path, monkeypatc
     old = recording.exam_dir(98); old.mkdir(parents=True); (old / "x.mp4").write_bytes(b"0" * 2048)
     import os as _os; _os.utime(old / "x.mp4", (0, 0))
     assert recording.purge_old_recordings(90) == 1 and recording.exam_dir(99).exists()
+
+
+
+def test_paper_exam_student_turned_to_a_neighbour_all_along_is_seen_against_the_class():
+    # room 403, 15 Dec: the class faced -35 deg, one student sat at -70 deg (towards his neighbour) the whole exam
+    eng = engine()
+    frames = [[person(1, 100, yaw=-35), person(2, 300, yaw=-36), person(3, 500, yaw=-70), person(4, 700, yaw=-34)]] * 60
+    out, _ = run(eng, frames)
+    assert [c.track_id for c in out if c.type.startswith("gaze_aside")] == [3]
+
+
+
+def test_a_seated_student_with_a_tall_box_is_not_standing():
+    # room 403: a student near the corner camera sits with a box 2.2x taller than wide (legs under the desk)
+    eng = engine()
+    out = []
+    for i in range(120):
+        out += eng.update(FrameObservation(i * 0.5, 1920, 1080, [_box_person(1, (969, 293 + (i % 3), 1131, 657))]))[0]
+    assert not [c for c in out if c.type == "stood_up"]
+
+
+def test_schedule_timing_once_weekly_grace_and_exam_after():
+    from datetime import datetime
+    from types import SimpleNamespace as NS
+    from app.agents.scheduler import due, next_start
+    once = NS(start_local=datetime(2026, 12, 16, 9, 0), minutes=90, weekdays="", last_run_date=None)
+    assert due(once, datetime(2026, 12, 16, 8, 59)) is None
+    assert due(once, datetime(2026, 12, 16, 9, 0)) == datetime(2026, 12, 16, 9, 0)
+    assert due(once, datetime(2026, 12, 16, 9, 7)) is not None          # missed by a few minutes: still started
+    assert due(once, datetime(2026, 12, 16, 9, 30)) is None             # too late to start it now
+    assert due(once, datetime(2026, 12, 17, 9, 0)) is None              # a one-off
+    weekly = NS(start_local=datetime(2026, 12, 14, 10, 0), minutes=60, weekdays="0,2", last_run_date=None)  # Mon, Wed
+    assert due(weekly, datetime(2026, 12, 16, 10, 1)) is not None       # Wednesday
+    assert due(weekly, datetime(2026, 12, 17, 10, 1)) is None           # Thursday
+    weekly.last_run_date = "2026-12-16"
+    assert due(weekly, datetime(2026, 12, 16, 10, 2)) is None           # already started today
+    assert next_start(weekly, datetime(2026, 12, 16, 12, 0)) == datetime(2026, 12, 21, 10, 0)
+
+
+def test_exam_right_after_a_class_starts_when_the_class_ends(client):
+    h = {"X-API-Key": "test-key"}
+    room = client.get("/api/classrooms", headers=h).json()
+    rid = room[0]["id"] if room else client.post("/api/classrooms", json={"name": "Room T"}, headers=h).json()["id"]
+    c = client.post("/api/schedule", json={"classroom_id": rid, "kind": "class", "title": "Algebra", "start_local": "2026-12-16T09:00",
+                                           "minutes": 80, "weekdays": [0, 2]}, headers=h).json()
+    assert c["repeat"] == "Mon, Wed" and c["end_time"] == "10:20"
+    e = client.post(f"/api/schedule/{c['id']}/exam-after?minutes=45", headers=h).json()
+    assert e["kind"] == "exam" and e["time"] == "10:20" and e["end_time"] == "11:05" and e["repeat"] == "Mon, Wed"
+    assert client.delete(f"/api/schedule/{e['id']}", headers=h).status_code == 204

@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from app.agents.activity.service import ActivityAgent
 from app.agents.base import LoopRegistry
 from app.agents.exam.service import ExamAgent, purge_expired_evidence
-from app.api import activity, admin, attendance, exam, members, quick, system, dahua
+from app.api import activity, admin, attendance, exam, members, quick, schedule, system, dahua
 from app.api.deps import current_role, require
 from app.attendance.runner import RunnerManager, recover_interrupted_sessions
 from app.config import get_settings
@@ -80,6 +80,9 @@ async def lifespan(app: FastAPI):
             log.info("Removed %d old exam recording(s)", n_rec)
     except Exception as exc:  # never block the start
         log.warning("Recording purge skipped: %s", exc)
+    if get_settings().run_scheduler:  # scheduled exams and classes start by themselves
+        from app.agents.scheduler import Scheduler
+        app.state.scheduler = Scheduler(app.state.exam, app.state.activity).start()
     if get_settings().preload_models:
         threading.Thread(target=_preload_models, name="preload-models", daemon=True).start()
     try:
@@ -108,6 +111,7 @@ app.include_router(exam.router, prefix="/api", tags=["agent 3: exam invigilation
 app.include_router(quick.router, prefix="/api", tags=["one-click start"], dependencies=[Depends(require("teacher", "supervisor"))])
 app.include_router(system.router, prefix="/api", tags=["system"])
 app.include_router(members.router, prefix="/api", tags=["people and access keys"])
+app.include_router(schedule.router, prefix="/api", tags=["schedule"], dependencies=[Depends(require("teacher", "supervisor"))])
 app.include_router(dahua.router, prefix="/api")
 
 

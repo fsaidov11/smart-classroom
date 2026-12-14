@@ -20,6 +20,7 @@ os.environ["SC_RECOGNITION_MODE"] = "frame"  # v0.2 rule tests; track mode has i
 os.environ["SC_POSE_BACKEND"] = "none"
 os.environ["SC_PRELOAD_MODELS"] = "false"  # no real models in tests
 os.environ["SC_EXAM_RECORD_VIDEO"] = "false"  # recorder has its own test
+os.environ["SC_RUN_SCHEDULER"] = "false"  # tests call tick() themselves
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
