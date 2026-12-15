@@ -7,6 +7,8 @@ No embeddings are computed here: these agents describe what is visible, never wh
 """
 from __future__ import annotations
 
+import dataclasses
+
 from dataclasses import dataclass, field
 from threading import Lock
 
@@ -323,7 +325,7 @@ class Observer:
     def observe(self, frame: np.ndarray, t: float) -> FrameObservation:
         h, w = frame.shape[:2]
         dets = self.detector.detect(frame)
-        people = [d for d in dets if d.label == "person"]
+        people = merge_body_parts([d for d in dets if d.label == "person"])
         phones = [d for d in dets if d.label == "cell_phone"]
         faces: list[DetectedFace] = self.faces.detect(frame, embed=self.embed, pose=True)
 
@@ -540,6 +542,38 @@ def mouth_ratio(lm) -> float | None:
         return gap / width
     except (IndexError, ValueError, TypeError):
         return None
+
+
+def upper_body_of(a: Box, b: Box) -> bool:
+    """Box a is the upper body of the person in box b: its centre is over b, it starts near b's top and
+    ends above b's middle (arms reaching over the desk may stick out to the side)."""
+    bh = b[3] - b[1]
+    cx = (a[0] + a[2]) / 2
+    return (_overlap(a, b) >= 0.45 and b[0] <= cx <= b[2] and abs(a[1] - b[1]) <= 0.12 * bh
+            and a[3] <= b[1] + 0.6 * bh)
+
+
+def merge_body_parts(people: list) -> list:
+    """One student, one box. A student bent over the desk is often found twice: the whole body and the
+    upper body alone. Drop a box that lies mostly inside a bigger one and is its upper part; a student
+    sitting behind someone starts clearly higher in the picture, so they are kept."""
+    keep = sorted(people, key=lambda d: -(d.box[2] - d.box[0]) * (d.box[3] - d.box[1]))
+    out: list = []
+    for d in keep:
+        a = d.box
+        ah = a[3] - a[1]
+        part_of = None
+        for big in out:
+            b = big.box
+            bh = b[3] - b[1]
+            if upper_body_of(a, b) and (a[2] - a[0]) * ah <= 0.75 * (b[2] - b[0]) * bh:
+                part_of = big
+                break
+        if part_of is None:
+            out.append(d)
+        elif d.score > part_of.score:  # the body is surely there: keep the stronger confidence
+            out[out.index(part_of)] = dataclasses.replace(part_of, score=d.score)
+    return out
 
 
 def _overlap(a: Box, b: Box) -> float:

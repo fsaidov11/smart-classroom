@@ -26,6 +26,9 @@ from app.models import ClassSession, Classroom, Course, ExamSession, ExamStatus
 router = APIRouter()
 
 
+GENERIC = {"Mentor", "Teacher", "Admin", ""}
+
+
 class QuickStartIn(BaseModel):
     mode: str = Field(pattern="^(exam|class)$")
     mentor: str | None = Field(None, max_length=200)
@@ -102,7 +105,7 @@ def start_in_room(db: Session, room_id: int, mode: str, *, mentor: str, course_i
     if course is None:
         course = _general_course(db, room)
     cs = ClassSession(course_id=course.id, classroom_id=room.id, title=(title or f"{room.name} · class {local}")[:200],
-                      scheduled_start=now)
+                      scheduled_start=now, teacher_name=mentor[:200] if mentor not in GENERIC else None)
     db.add(cs)
     db.commit()
     minutes = min(minutes or get_settings().activity_max_minutes, get_settings().activity_max_minutes)
@@ -111,6 +114,29 @@ def start_in_room(db: Session, room_id: int, mode: str, *, mentor: str, course_i
     except ActivityError as e:
         raise HTTPException(409, str(e)) from None
     return {"mode": "class", "id": cs.id, "url": f"#/lessons/{cs.id}/activity", "name": cs.title, "course": course.name}
+
+
+@router.get("/mentors")
+def mentor_names(db: Session = Depends(get_db)) -> list[str]:
+    """Names to pick from when starting: people with keys, then recent exam mentors and class teachers."""
+    from app.models import Member, ScheduleItem
+    names: list[str] = []
+
+    def add(n):
+        n = (n or "").strip()
+        if n and n not in GENERIC and n.lower() not in {x.lower() for x in names} and "claude" not in n.lower():
+            names.append(n)
+    for m in db.scalars(select(Member).where(Member.active.is_(True)).order_by(Member.name)):
+        add(m.name)
+    for ex in db.scalars(select(ExamSession).order_by(ExamSession.id.desc()).limit(50)):
+        add(ex.supervisor_name)
+    for cs in db.scalars(select(ClassSession).order_by(ClassSession.id.desc()).limit(50)):
+        add(cs.teacher_name)
+    for it in db.scalars(select(ScheduleItem)):
+        add(it.mentor)
+    for c in db.scalars(select(Course)):
+        add(c.teacher_name)
+    return names[:30]
 
 
 @router.post("/rooms/{room_id}/start", status_code=201)

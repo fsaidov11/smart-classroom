@@ -12,6 +12,13 @@ from dataclasses import dataclass
 Box = tuple[float, float, float, float]
 
 
+def _inside_frac(a: Box, b: Box) -> float:
+    """Share of box a that lies inside box b."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return ix * iy / max(1e-6, (a[2] - a[0]) * (a[3] - a[1]))
+
+
 def iou(a: Box, b: Box) -> float:
     ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
     ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
@@ -143,6 +150,10 @@ class ByteTracker:
         v = iou(p, b)
         if v >= iou_min:
             return v
+        ph_ = p[3] - p[1]
+        if (_inside_frac(b, p) >= 0.45 and p[0] <= (b[0] + b[2]) / 2 <= p[2] and abs(b[1] - p[1]) <= 0.12 * ph_
+                and b[3] <= p[1] + 0.6 * ph_):
+            return 0.02  # only the upper body was found this time (bent over the desk): same person
         tw, bw = p[2] - p[0], b[2] - b[0]
         if tw <= 0 or bw <= 0 or not (0.6 < bw / tw < 1.6):
             return 0.0

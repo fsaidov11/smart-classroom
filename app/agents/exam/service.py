@@ -48,6 +48,14 @@ _LEGACY_LABELS = {
 ALERT_LABELS = {**_LEGACY_LABELS, **ALERT_LABELS}
 
 
+
+def short_label(label: str | None, track_id) -> str:
+    """Compact tag above a student: "#3" for an unknown person, "Karimov D." for a known one."""
+    if not label or label.startswith("Unknown"):
+        return f"#{track_id}"
+    parts = label.split()
+    return parts[0] + (f" {parts[1][0]}." if len(parts) > 1 and parts[1] else "")
+
 class ExamError(Exception):
     pass
 
@@ -280,9 +288,8 @@ class ExamAgent:
                 aside = [f for f in now if f.startswith("looking") or f in ("hands hidden", "leaning", "hands at head")]
                 # colour = what is happening RIGHT NOW first, then the score so far
                 color = "red" if (hot or lvl == "review") else "amber" if (aside or lvl == "watch") else "green"
-                tag = r.get("label", f"#{p.track_id}") + (f" {r['score']:.0f}" if r.get("score") else "")
                 what = (hot or aside)[:1]
-                items.append((p.box, tag + (f" · {what[0].upper()}" if what else ""), color))
+                items.append((p.box, short_label(r.get("label"), p.track_id) + (f" · {what[0]}" if what else ""), color))
             items += [(ph.box, "phone", "red") for ph in obs.phones]
             items += [(p.box, "Mentor", "grey") for p in staff]
             self._preview_frames[exam_id] = (frame, items)

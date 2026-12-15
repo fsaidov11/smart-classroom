@@ -40,12 +40,14 @@ def draw_items(frame: np.ndarray, items: list[tuple[tuple, str, str]]) -> np.nda
         c = COLORS.get(color, COLORS["grey"])
         p1, p2 = (int(box[0]), int(box[1])), (int(box[2]), int(box[3]))
         cv2.rectangle(img, p1, p2, c, max(2, int(2 * scale)))
-        if label:
-            fs = 0.55 * scale
-            (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)
-            cv2.rectangle(img, (p1[0], p1[1] - th - 8), (p1[0] + tw + 6, p1[1]), c, -1)
-            cv2.putText(img, label, (p1[0] + 3, p1[1] - 5), cv2.FONT_HERSHEY_SIMPLEX, fs, (255, 255, 255),
-                        max(1, int(scale)), cv2.LINE_AA)
+        if label:  # small, tight tag on the box's top edge (inside the box when it would leave the picture)
+            fs, thick = 0.4 * scale, max(1, round(scale * 0.8))
+            (tw, th), base = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, fs, thick)
+            pad = max(2, int(3 * scale))
+            top = p1[1] - th - 2 * pad if p1[1] - th - 2 * pad >= 0 else p1[1]
+            cv2.rectangle(img, (p1[0], top), (p1[0] + tw + 2 * pad, top + th + 2 * pad), c, -1)
+            cv2.putText(img, label, (p1[0] + pad, top + pad + th), cv2.FONT_HERSHEY_SIMPLEX, fs, (255, 255, 255),
+                        thick, cv2.LINE_AA)
     return img
 
 

@@ -289,7 +289,8 @@ def class_report_html(db, session_id: int, lang: str = "en") -> str:
     topics = "".join(f"<li>{E(i)}</li>" for i in (n.get("key_ideas") or [])[:3])
     attention = [s["name"] for s in b["lowest"] if s["level"] == "needs attention"]
     meta = " · ".join(v for v in (course.code if course else "", group, room.name if room else "",
-                                  when.strftime("%d.%m.%Y %H:%M") if when else "", course.teacher_name if course else "") if v)
+                                  when.strftime("%d.%m.%Y %H:%M") if when else "",
+                                  cs.teacher_name or (course.teacher_name if course else "")) if v)
     body = (f"<h1>{E(course.name if course else '')}{' — ' + E(cs.title) if cs.title else ''}</h1><p class='meta'>{E(meta)}</p>"
             + _figs([(f"{att['present']}<small> {t['of']} {att['enrolled']}</small>" if att["enrolled"] else "–", t["class.present"]),
                      (f"{pct}%" if pct is not None else "–", t["class.attendance"]),

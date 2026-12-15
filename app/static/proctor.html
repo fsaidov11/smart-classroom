@@ -50,6 +50,9 @@
   .kc { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line-2); border-bottom-width: 2px; font: 500 11px/1 var(--mono); color: var(--t2); }
   .warnbar .sp { flex: 1; }
   .grp .f.sm { height: 32px; min-width: 0; width: 100%; padding: 0 10px; } .grp td { padding-top: 6px; padding-bottom: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--t2); font: inherit; font-size: 13px; cursor: pointer; }
+  .chip:hover { color: var(--t1); background: var(--hover); }
   .pdf-links { display: inline-flex; align-items: center; gap: 6px; }
   .lang-a { font-size: 11px; font-family: var(--mono); color: var(--t3); text-decoration: none; padding: 2px 5px; border: 1px solid var(--line-2); border-radius: 5px; }
   .lang-a:hover { color: var(--t1); background: var(--hover); }
@@ -315,6 +318,8 @@
   .dlg-h { display: flex; align-items: center; gap: 12px; padding: 20px 24px; border-bottom: 1px solid var(--line); }
   .dlg-h h2 { margin: 0; font-size: 16px; font-weight: 500; flex: 1; }
   .dlg-b { padding: 24px; display: grid; gap: 16px; overflow: auto; max-height: calc(100vh - 80px); }
+  .dlg-f { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
+  #startDlg .dlg-b { gap: 0; }
   .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .xbtn { width: 32px; height: 32px; border-radius: 8px; border: 0; background: transparent; color: var(--t2); cursor: pointer; display: grid; place-items: center; }
   .xbtn:hover { background: var(--raised); color: var(--t1); }
@@ -396,6 +401,19 @@
   </aside>
   <main id="main"></main>
 </div>
+
+<dialog id="startDlg" style="width:420px">
+  <form id="startForm" method="dialog">
+    <div class="dlg-h"><h2 id="startTitle">Start exam</h2><button type="button" class="xbtn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="dlg-b">
+      <label class="fl"><span id="startWho">Mentor</span><input class="f" name="mentor" id="startName" list="mentorList" required autocomplete="off" placeholder="Full name"></label>
+      <datalist id="mentorList"></datalist>
+      <div class="chips" id="startChips"></div>
+      <p class="t3" id="startHint" style="font-size:13px;margin:4px 0 0"></p>
+    </div>
+    <div class="dlg-f"><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="startGo">Start</button></div>
+  </form>
+</dialog>
 
 <dialog id="examDlg">
   <form id="examForm">
@@ -613,7 +631,7 @@ function pageGuide() {
     <div class="g-jump no-print"><a href="#/guide" data-g="start">Quick start</a><a href="#/guide" data-g="exam">Exams</a><a href="#/guide" data-g="signals">What is raised</a><a href="#/guide" data-g="class">Classes</a><a href="#/guide" data-g="admin">Admins</a><a href="#/guide" data-g="know">Good to know</a></div>
     ${sec("start", "Quick start", "everyone", `<div class="g-steps">
       ${step(1, "Open the app", "Go to <b>${esc(location.host)}</b> on a laptop or phone. The Rooms page shows every room's camera.")}
-      ${step(2, "Start", "On your room press <b>Start exam</b> (cheating check) or <b>Start class</b> (behaviour ratings and notes). It starts at once.")}
+      ${step(2, "Start", "On your room press <b>Start exam</b> (cheating check) or <b>Start class</b> (behaviour ratings and notes), then pick the mentor or teacher. It starts at once.")}
       ${step(3, "End", "Press <b>End exam</b> on the exam's page, or let it end by itself at its planned time. A yellow bar warns 10 minutes before, and when the room has been empty for 5 minutes.")}</div>`)}
     ${sec("exam", "Running an exam", "exam mentors", `
       ${item("Before", "Start it from the room (or it starts by itself from the Schedule). Press <b>Mark the mentor area</b> under the camera picture and draw where you stand or sit: you are never tracked there.")}
@@ -701,7 +719,7 @@ function pageRooms() {
         ${r.exam ? `<span class="tag"><span class="rec">REC</span>${esc(r.exam.code)}</span>` : ""}</div>
       <div class="room-b"><div><b>${esc(r.name)}</b><div class="t3" style="font-size:13px">${esc(r.camera ? r.camera.name : "No camera")}</div></div><span class="sp"></span>
         ${r.exam ? `<span class="t2">Exam running · Open</span>` : r.lesson ? `<span class="t2">Class running · Open</span>` : r.camera ? `<span class="qs"><button class="btn sm primary" data-q="exam" data-room-id="${r.id}" title="Proctoring: phones, standing, talking, head turns, posture">Start exam</button><button class="btn sm" data-q="class" data-room-id="${r.id}" title="General class: a behaviour rating for each student">Start class</button></span>` : `<span class="t3">No camera</span>`}</div></div>`).join("")}</div>
-    <p class="t3" style="margin-top:16px;font-size:13px"><b>Start exam</b> raises events: phone, photographing, standing up, talking, unnatural position, head turned or staring at a neighbour. <b>Start class</b> gives every student a behaviour rating. Both start at once; stop them from their page.</p>`;
+    <p class="t3" style="margin-top:16px;font-size:13px"><b>Start exam</b> raises events: phone, photographing, standing up, talking, unnatural position, head turned or staring at a neighbour. <b>Start class</b> gives every student a behaviour rating. You pick the mentor or teacher first; then it starts at once. Stop it from its page.</p>`;
   document.querySelectorAll(".room.go, .room.cls").forEach(c => c.onclick = () => { const r = S.rooms.find(x => x.id === +c.dataset.room); if (r && r.exam) location.hash = `#/exam/${r.exam.id}/live`; else if (r && r.lesson) location.hash = `#/lessons/${r.lesson.id}/activity`; });
   document.querySelectorAll("[data-q]").forEach(b => b.onclick = e => { e.stopPropagation(); quickStart(+b.dataset.roomId, b.dataset.q, b); });
   const stamp = {};
@@ -1466,11 +1484,33 @@ async function pageSettings() {
 let ETYPE = "pc_lab";
 function segType() { document.querySelectorAll("#typeSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === ETYPE))); }
 /* one click: start an exam or a general class in this room at once (no form, no check-in) */
+function askMentor(mode, roomName) {  // who is responsible: asked before every exam and class
+  return new Promise(async resolve => {
+    const d = $("startDlg"), exam = mode === "exam";
+    $("startTitle").textContent = `${exam ? "Start exam" : "Start class"} in ${roomName}`;
+    $("startWho").textContent = exam ? "Mentor (invigilator)" : "Teacher";
+    $("startHint").textContent = exam ? "Shown on the exam page and in the report as the invigilator." : "Shown on the class page and in the class report.";
+    $("startGo").textContent = exam ? "Start exam" : "Start class";
+    $("startName").value = localStorage.getItem("px_name") || "";
+    const names = await api("/mentors").catch(() => []);
+    $("mentorList").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
+    $("startChips").innerHTML = names.slice(0, 6).map(n => `<button type="button" class="chip" data-n="${esc(n)}">${esc(n)}</button>`).join("");
+    $("startChips").querySelectorAll("[data-n]").forEach(b => b.onclick = () => { $("startName").value = b.dataset.n; $("startName").focus(); });
+    let done = false;
+    const finish = v => { if (done) return; done = true; d.close(); resolve(v); };
+    $("startForm").onsubmit = e => { e.preventDefault(); const v = $("startName").value.trim(); if (!v) return; localStorage.setItem("px_name", v); finish(v); };
+    d.querySelectorAll("[data-close]").forEach(b => b.onclick = () => finish(null));
+    d.onclose = () => finish(null);
+    d.showModal(); setTimeout(() => { $("startName").focus(); $("startName").select(); }, 30);
+  });
+}
 async function quickStart(roomId, mode, btn) {
   const r = S.rooms.find(x => x.id === roomId), all = document.querySelectorAll(`[data-room-id="${roomId}"]`);
+  const mentor = await askMentor(mode, r ? r.name : "the room");
+  if (!mentor) return;
   all.forEach(b => b.disabled = true); btn.textContent = "Starting";
   try {
-    const out = await api(`/rooms/${roomId}/start`, { json: { mode, mentor: localStorage.getItem("px_name") || null } });
+    const out = await api(`/rooms/${roomId}/start`, { json: { mode, mentor } });
     toast(mode === "exam" ? `Exam started in ${r ? r.name : "the room"}` : `Class started in ${r ? r.name : "the room"}`, out.course ? `Names from ${out.course}` : "People show as Unknown until photos are added");
     await refreshLists(); location.hash = out.url;
   } catch (e) { toast("Could not start", e.message, "high"); all.forEach(b => b.disabled = false); btn.textContent = mode === "exam" ? "Start exam" : "Start class"; }

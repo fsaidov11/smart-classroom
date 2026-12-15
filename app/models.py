@@ -160,6 +160,7 @@ class ClassSession(Base):
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
     classroom_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id"))
     title: Mapped[str | None] = mapped_column(String(200))
+    teacher_name: Mapped[str | None] = mapped_column(String(200))  # who taught this class (picked at the start)
     scheduled_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Optional recorded video for this lesson instead of the classroom's live camera.
     video_path: Mapped[str | None] = mapped_column(String(500))

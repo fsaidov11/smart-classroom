@@ -86,3 +86,26 @@ def test_video_file_source_samples_by_interval(tmp_path):
         frames.append(f)
     src.close()
     assert len(frames) == 3 and src.exhausted
+
+
+def test_one_student_bent_over_the_desk_is_one_box():
+    """Whole body and upper body of the same student become one box; a neighbour and a student behind stay."""
+    from app.vision.detector import Detection
+    from app.vision.observe import merge_body_parts
+    body = Detection("person", 0.6, (1393, 453, 1587, 797))
+    upper = Detection("person", 0.8, (1310, 434, 1515, 586))     # leaning over the desk, arms to the left
+    neighbour = Detection("person", 0.9, (1600, 450, 1800, 800))
+    behind = Detection("person", 0.7, (1420, 250, 1560, 480))    # a row further back: starts much higher
+    out = merge_body_parts([body, upper, neighbour, behind])
+    assert len(out) == 3 and upper not in out
+    assert next(d for d in out if d.box == body.box).score == 0.8   # the stronger confidence is kept
+
+
+def test_upper_body_alone_keeps_the_track():
+    from app.vision.tracker import ByteTracker
+    tr = ByteTracker()
+    for t in range(4):
+        ids = tr.update([(1393, 453, 1587, 797)], [0.8], float(t))
+    first = ids[0]
+    ids = tr.update([(1310, 434, 1515, 586)], [0.8], 4.0)   # only the bent-over upper body found
+    assert ids[0] == first

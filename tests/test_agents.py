@@ -552,6 +552,20 @@ def test_quick_start_class_and_exam(client, classroom_setup, monkeypatch):
     assert ex["supervisor_name"] == "Mr Test" and ex["course_id"] == classroom_setup["course"]["id"]
     assert ex["rules"]["policy"]["exam_type"] == "paper"
     client.app.state.registry.wait(("exam", e["id"]), 10)
+    assert "Mr Test" in client.get("/api/mentors", headers=mentor).json()  # offered next time
+
+
+def test_class_keeps_the_teacher_picked_at_the_start(client):
+    cam = client.post("/api/cameras", json={"name": "c", "source": "rtsp://10.0.0.9/s"}).json()
+    room = client.post("/api/classrooms", json={"name": "Lab 3", "camera_id": cam["id"]}).json()
+    install(client, "activity", [([person(1)], [])] * 3)
+    r = client.post(f"/api/rooms/{room['id']}/start", json={"mode": "class", "mentor": "Ms Karimova"})
+    assert r.status_code == 201, r.text
+    from app.db import new_session
+    from app.models import ClassSession
+    assert new_session().get(ClassSession, r.json()["id"]).teacher_name == "Ms Karimova"
+    assert client.get("/api/mentors").json()[0] == "Ms Karimova"
+    client.app.state.registry.wait(("activity", r.json()["id"]), 10)
 
 
 def test_quick_start_needs_a_camera_and_a_known_mode(client):
