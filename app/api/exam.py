@@ -706,10 +706,11 @@ def verify_student(exam_id: int, student_id: int, db: Session = Depends(get_db),
 def mark_mentor(exam_id: int, track_id: int, db: Session = Depends(get_db), agent: ExamAgent = Depends(get_exam)):
     """This person is the mentor: stop tracking them and drop their events."""
     _exam(db, exam_id)
-    try:
-        agent.mark_staff(exam_id, track_id)
-    except ExamError as e:
-        raise HTTPException(409, str(e)) from None
+    if agent.running(exam_id):  # live: stop tracking them; after the exam: only their events are dropped
+        try:
+            agent.mark_staff(exam_id, track_id)
+        except ExamError as e:
+            raise HTTPException(409, str(e)) from None
     n = 0
     for a in db.scalars(select(ExamAlert).where(ExamAlert.exam_id == exam_id, ExamAlert.track_id == track_id,
                                                 ExamAlert.status == AlertStatus.pending)):

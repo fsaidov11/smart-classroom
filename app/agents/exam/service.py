@@ -343,7 +343,7 @@ class ExamAgent:
                          "expected": rules.expected_people, "tracks_total": obs.tracks_created_total,
                          "checkin": engine.checkin(obs), "exam_type": policy.exam_type,
                          "phase": engine.phase, "begun_s": engine.begun_t, "staff": len(staff),
-                         "zones": engine.ignore_zones}
+                         "zones": engine.ignore_zones, "frame": [int(frame.shape[1]), int(frame.shape[0])]}
                 # so the mentor never forgets a running exam: time left before it ends by itself, and how
                 # long nobody has been in view (the students have left, the exam is probably over)
                 lp = self.registry._loops.get(("exam", exam_id))

@@ -23,6 +23,21 @@ from app.proctor.policy import EVENT_TYPES, ProctorPolicy
 from app.vision.observe import FrameObservation, phone_holders
 
 
+def standing_in_row(p, persons) -> bool:
+    """A person far taller than the students sitting at the same depth of the room, head well above theirs."""
+    x1, y1, x2, y2 = p.box
+    h, w = y2 - y1, x2 - x1
+    row = [q for q in persons if q is not p and _overlap_frac(q.box, p.box) < 0.3  # not a part of the same person
+           and abs(q.box[3] - y2) <= 0.3 * h and (q.box[3] - q.box[1]) <= 0.6 * h
+           and abs((q.box[0] + q.box[2]) / 2 - (x1 + x2) / 2) <= 4 * w]
+    if not row:
+        return False
+    if any(q is not p and (_overlap_frac(q.box, p.box) > 0.35 or _overlap_frac(p.box, q.box) > 0.35) for q in persons):
+        return False  # two boxes on one seated student (upper body + whole body): not a standing person
+    mh = statistics.median(q.box[3] - q.box[1] for q in row)
+    return h >= 1.8 * mh and y1 < min(q.box[1] for q in row) - 0.3 * mh
+
+
 def _overlap_frac(a, b) -> float:
     """Share of box a covered by box b."""
     ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
@@ -421,14 +436,21 @@ class ProctorEngine:
                     if tid not in live and obs.t - st["last_t"] <= 20 and _overlap_frac(st["box"], p.box) > 0.3:
                         seat = seats[p.track_id] = dict(st); break
             if seat is None:
-                continue
-            # standing up raises the head by about half the seated height and shows the legs (a taller box);
-            # sitting up straight after hunching over the desk raises it ~30% and does not (demo video)
-            risen = (y1 - seat["top"]) / seat["h"] - common < -0.45 and h >= 1.15 * seat["h"]
-            if not risen:
-                seat["last_t"], seat["box"] = obs.t, p.box
-                since.pop(p.track_id, None)
-                continue
+                # no seat yet (standing since the exam began, or just walked in): compare with the students
+                # sitting at the same depth of the room (15 Dec, room 403: a student stood 25 s from the start)
+                seat = self.__dict__.setdefault("_free_seats", {}).setdefault(p.track_id, {"ev": -1e9, "box": p.box})
+                seat["box"] = p.box
+                if not standing_in_row(p, obs.persons):
+                    since.pop(p.track_id, None)
+                    continue
+            else:
+                # standing up raises the head by about half the seated height and shows the legs (a taller box);
+                # sitting up straight after hunching over the desk raises it ~30% and does not (demo video)
+                risen = (y1 - seat["top"]) / seat["h"] - common < -0.45 and h >= 1.15 * seat["h"]
+                if not risen:
+                    seat["last_t"], seat["box"] = obs.t, p.box
+                    since.pop(p.track_id, None)
+                    continue
             up_now[p.track_id] = True
             start = since.setdefault(p.track_id, obs.t)
             self._flag(p.track_id, "standing", obs.t, 4)
@@ -438,9 +460,10 @@ class ProctorEngine:
                     if st is not seat and _overlap_frac(st["box"], seat["box"]) > 0.5:
                         st["ev"] = obs.t
                 cat, sev, wt, _ = EVENT_TYPES["stood_up"]
+                how = "Stood up from the seat" if "top" in seat else "Standing while the others sit"
                 out.append(AlertCandidate(
                     "stood_up", f"t{p.track_id}", obs.t, 0.7,
-                    f"Stood up from the seat for {obs.t - start:.0f} s during the exam.", [p.box], p.track_id, cat, sev, wt))
+                    f"{how} for {obs.t - start:.0f} s during the exam.", [p.box], p.track_id, cat, sev, wt))
         for tid in [t for t in hist if t not in live and obs.t - hist[t][-1][0] > 60]:
             del hist[tid]
         for tid in [t for t in since if t not in live]:
@@ -715,6 +738,7 @@ class ProctorEngine:
             if p.mouth is not None:
                 self._mouth[p.track_id] = [x for x in self._mouth.get(p.track_id, []) if obs.t - x[0] <= 8] + [(obs.t, p.mouth)]
         out, active = [], set()
+        mut = self.__dict__.setdefault("_mutual_last", {})
         g = self.gaze.g
         for p in obs.persons:
             a = g.get(p.track_id)
@@ -750,11 +774,83 @@ class ProctorEngine:
                     f"{self.name_of(pair[0])} and {self.name_of(pair[1])} were talking ({why}) for "
                     f"{obs.t - start:.0f} s or more.", boxes, p.track_id, cat, sev, wt,
                     also=[t for t in pair if t != p.track_id]))
+        # Talking in turns: one speaks turned to the other, then the other answers turned back (15 Dec, room 403:
+        # never both at once, so "turned to each other" missed it). Measured against the class's usual direction,
+        # because a student turned to her neighbour half the time makes that her own "usual".
+        for pair, strong in self._turn_taking(obs):
+            if pair in active:
+                continue
+            active.add(pair)
+            mut[pair] = obs.t
+            start = self._talk_start.setdefault(pair, obs.t)
+            for tid in pair:
+                self._flag(tid, "talking", obs.t, 4)
+            if obs.t - start >= 3.0 and obs.t - self._talk_last.get(pair, -1e9) >= 90:
+                self._talk_last[pair] = obs.t
+                cat, sev, wt, _ = EVENT_TYPES["talking"]
+                boxes = [q.box for q in obs.persons if q.track_id in pair]
+                out.append(AlertCandidate(
+                    "talking", f"t{pair[0]}-t{pair[1]}", obs.t, 0.6,
+                    f"{self.name_of(pair[0])} and {self.name_of(pair[1])} were talking (turned to each other in turns) "
+                    f"for {obs.t - start:.0f} s or more.", boxes, strong, cat, sev, wt,
+                    also=[t for t in pair if t != strong]))
         seen = self.__dict__.setdefault("_talk_seen", {})
         for k in active:
             seen[k] = obs.t
         # a pause of up to 6 s (looking at the paper between sentences) does not end the conversation
         self._talk_start = {k: v for k, v in self._talk_start.items() if k in active or obs.t - seen.get(k, -1e9) <= 6}
+        return out
+
+    def _turn_taking(self, obs: FrameObservation) -> list[tuple[tuple[int, int], int]]:
+        """Pairs of neighbours who, within 20 s, each turned towards the other (one of them clearly).
+        Returns (pair, the one who turned hardest)."""
+        if getattr(self.policy, "exam_type", "paper") == "pc_lab":
+            return []  # in a lab everyone faces their own screen at their own angle
+        yaws = [p.yaw for p in obs.persons if p.yaw is not None]
+        if len(yaws) < 3:
+            return []
+        room = statistics.median(yaws)
+        log = self.__dict__.setdefault("_toward", {})  # (from, to) -> [(t, degrees towards)]
+        seen = self.__dict__.setdefault("_yaw_seen", {})  # tid -> [t] samples with a head direction
+        for p in obs.persons:
+            if p.yaw is None:
+                continue
+            seen[p.track_id] = [x for x in seen.get(p.track_id, []) if obs.t - x <= 20.0] + [obs.t]
+            rel = p.yaw - room  # positive = turned towards the right of the picture
+            side = "right" if rel > 0 else "left"
+            q = self.gaze.target_of(p, side, obs)
+            if q is None or abs(rel) < 10:
+                continue
+            ph, qh = p.box[3] - p.box[1], q.box[3] - q.box[1]
+            if max(ph, qh) > 1.8 * min(ph, qh) or abs(p.center[1] - q.center[1]) > max(ph, qh):
+                continue  # not a neighbour: much nearer or farther from the camera
+            log.setdefault((p.track_id, q.track_id), []).append((obs.t, abs(rel)))
+        win = 20.0
+        for k in list(log):
+            log[k] = [x for x in log[k] if obs.t - x[0] <= win]
+            if not log[k]:
+                del log[k]
+        out, done = [], set()
+        for (a, b), xs in log.items():
+            pair = tuple(sorted((a, b)))
+            if pair in done or (b, a) not in log:
+                continue
+            ys = log[(b, a)]
+            sa, sb = sum(d >= 40 for _, d in xs), sum(d >= 40 for _, d in ys)
+            # the one answering often turns only a little (eyes more than head): 10 degrees, 4 times, is enough
+            # when the other turns clearly; without a clear turn both need 18 degrees
+            if max(sa, sb) >= 4:
+                ok = len(xs) >= 4 and len(ys) >= 4
+            else:
+                ok = sum(d >= 18 for _, d in xs) >= 4 and sum(d >= 18 for _, d in ys) >= 4 and max(sa, sb) >= 2
+            # one of them turns back and forth (a conversation); both turned all the time is how they sit
+            frac = lambda tid, n: n / max(1, len(seen.get(tid, [])))  # noqa: E731
+            if min(frac(a, len(xs)), frac(b, len(ys))) > 0.8:
+                ok = False
+            if not ok or obs.t - max(xs[-1][0], ys[-1][0]) > 6:
+                continue  # nobody clearly turned, or the conversation is over
+            done.add(pair)
+            out.append((pair, a if sa >= sb else b))
         return out
 
     def _photos(self, obs: FrameObservation) -> list[AlertCandidate]:

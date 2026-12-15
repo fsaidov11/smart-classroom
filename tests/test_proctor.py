@@ -731,3 +731,37 @@ def test_offline_lesson_notes_pick_informative_sentences_and_questions():
     assert any("Кто может решить" in q for q in notes["questions_asked"])
     st = speech_stats(clean, 60.0)
     assert st["audio_min"] == 1.0 and 0 < st["speech_share"] <= 1
+
+
+def test_neighbours_talking_in_turns_are_caught():
+    """15 Dec, room 403: one turned hard to her neighbour, then the neighbour answered with a small turn back."""
+    eng = engine()
+    calm = [[person(1, 100), person(2, 230), person(3, 600), person(4, 900)]] * 30
+    a_turns = [[person(1, 100), person(2, 230, yaw=-65), person(3, 600), person(4, 900)]] * 10   # 2 turns to 1
+    b_turns = [[person(1, 100, yaw=14), person(2, 230), person(3, 600), person(4, 900)]] * 10    # 1 answers a little
+    out, _ = run(eng, calm + a_turns + b_turns + a_turns)
+    talk = [c for c in out if c.type == "talking"]
+    assert talk and "in turns" in talk[0].description and set([talk[0].track_id] + talk[0].also) == {1, 2}
+
+
+def test_a_short_glance_each_way_is_not_talking():
+    eng = engine()
+    calm = [[person(1, 100), person(2, 230), person(3, 600)]] * 30
+    glance = [[person(1, 100), person(2, 230, yaw=-60), person(3, 600)]] * 2
+    back = [[person(1, 100, yaw=15), person(2, 230), person(3, 600)]] * 2
+    out, _ = run(eng, calm + glance + calm[:10] + back + calm)
+    assert not [c for c in out if c.type == "talking"]
+
+
+def test_student_standing_from_the_start_among_seated_ones():
+    """No seat was ever learned (standing when the exam began): compared with the row sitting beside her."""
+    def stand(x):
+        p = person(9, x)
+        p.box = (x, 0, x + 100, 420)  # twice as tall as the seated students, head far above theirs
+        return p
+    eng = engine()
+    out, _ = run(eng, [[person(1, 100), person(2, 230), stand(400)]] * 10)
+    st = [c for c in out if c.type == "stood_up"]
+    assert len(st) == 1 and st[0].track_id == 9 and "others sit" in st[0].description
+    eng = engine()  # the same three seated: nothing
+    assert not [c for c in run(eng, [[person(1, 100), person(2, 230), person(9, 400)]] * 10)[0] if c.type == "stood_up"]

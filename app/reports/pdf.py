@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 E = html.escape
+MENTOR_NOTE = "This person is the mentor"
 LANGS = ("en", "ru", "tg")
 LANG_NAMES = {"en": "English", "ru": "Русский", "tg": "Тоҷикӣ"}
 
@@ -205,7 +206,9 @@ def exam_report_html(db, exam_id: int, lang: str = "en") -> str:
     ex = db.get(ExamSession, exam_id)
     room = db.get(Classroom, ex.classroom_id)
     alerts = list(db.scalars(select(ExamAlert).where(ExamAlert.exam_id == exam_id).order_by(ExamAlert.video_time_s)))
-    parts = list(db.scalars(select(ExamParticipant).where(ExamParticipant.exam_id == exam_id)))
+    mentor = {a.person_label for a in alerts if a.review_comment == MENTOR_NOTE}  # picked as the mentor: not a student
+    alerts = [a for a in alerts if a.review_comment != MENTOR_NOTE]
+    parts = [p for p in db.scalars(select(ExamParticipant).where(ExamParticipant.exam_id == exam_id)) if p.label not in mentor]
     try:
         policy = (json.loads(ex.rules or "{}").get("policy") or {})
     except (ValueError, AttributeError):
