@@ -741,7 +741,7 @@ function pageRooms() {
 async function openExam(id, tab) {
   if (!S.exam || S.exam.id !== id) {
     try { S.exam = await api(`/exams/${id}`); } catch { location.hash = "#/rooms"; return; }
-    if (tab === "live" && !S.exam.running && S.exam.status === "ended") {  // nothing live to watch: open the work left
+    if (tab === "live" && (!canRun() || (!S.exam.running && S.exam.status === "ended"))) {  // teachers see review/report, not the live camera  // nothing live to watch: open the work left
       const left = await api(`/exams/${id}/alerts?status=pending`).catch(() => []);
       history.replaceState(null, "", `#/exam/${id}/${left.length ? "review" : "report"}`); tab = left.length ? "review" : "report";
     }
@@ -752,8 +752,10 @@ async function openExam(id, tab) {
     S.seen = null; if (!S.exam.running && S.exam.samples) api(`/exams/${id}/participants`).then(p => { S.seen = p.length; renderStats(); }).catch(() => {});
     S.pending[id] = S.alerts.filter(a => a.status === "pending").length; renderNav();
   }
+  if (tab === "live" && !canRun()) tab = "review";
   S.tab = tab; renderExam();
 }
+const canRun = () => S.role === "admin" || S.role === "supervisor";  // run exams, watch them live
 const phase = () => S.exam && S.exam.running ? ((S.state && S.state.phase) || (S.exam.exam_begun_s == null && S.exam.course_id ? "checkin" : "exam")) : null;
 async function beginExam() {
   const ci = S.state && S.state.checkin, left = ci ? ci.expected - ci.verified : 0;
@@ -765,11 +767,11 @@ const examType = ex => ((ex.rules || {}).policy || {}).exam_type === "pc_lab" ? 
 function renderExam() {
   const ex = S.exam, pend = S.alerts.filter(a => a.status === "pending").length;
   $("main").innerHTML = `<div class="page-head"><div><h1>${esc(ex.exam_code)}</h1><div class="sub">${esc(roomName(ex.classroom_id))} · ${examType(ex)} · Mentor ${esc(ex.supervisor_name)}${ex.last_error && !ex.running ? ` · <span style="color:var(--red)">${esc(ex.last_error)}</span>` : ""}${ex.running && ex.record_video && !ex.video_path ? ` · <span class="rec">Recording</span>` : ""}</div></div><span class="sp"></span>
-      <div class="no-print" style="display:flex;gap:8px">${ex.running ? `${phase() === "checkin" ? `<button class="btn primary" id="beginBtn">Start the exam</button>` : ""}<button class="btn stop" id="stopBtn">End exam</button>`
+      <div class="no-print" style="display:flex;gap:8px">${!canRun() ? "" : ex.running ? `${phase() === "checkin" ? `<button class="btn primary" id="beginBtn">Start the exam</button>` : ""}<button class="btn stop" id="stopBtn">End exam</button>`
         : ex.status === "ended" ? "" : `<button class="btn primary" id="startBtn">${ex.course_id && ex.exam_begun_s == null ? "Start check-in" : "Start monitoring"}</button>`}</div></div>
     <div id="endWarn" class="no-print"></div>
     <div class="stats" id="stats"></div>
-    <div class="tabs no-print"><a href="#/exam/${ex.id}/live" aria-current="${S.tab === "live" ? "page" : "false"}">Live</a><a href="#/exam/${ex.id}/students" aria-current="${S.tab === "students" ? "page" : "false"}">Students</a><a href="#/exam/${ex.id}/review" id="revTab" aria-current="${S.tab === "review" ? "page" : "false"}">Review${pend ? ` <span class="n">${pend}</span>` : ""}</a><a href="#/exam/${ex.id}/report" aria-current="${S.tab === "report" ? "page" : "false"}">Report</a></div>
+    <div class="tabs no-print">${canRun() ? `<a href="#/exam/${ex.id}/live" aria-current="${S.tab === "live" ? "page" : "false"}">Live</a>` : ""}<a href="#/exam/${ex.id}/students" aria-current="${S.tab === "students" ? "page" : "false"}">Students</a><a href="#/exam/${ex.id}/review" id="revTab" aria-current="${S.tab === "review" ? "page" : "false"}">Review${pend ? ` <span class="n">${pend}</span>` : ""}</a><a href="#/exam/${ex.id}/report" aria-current="${S.tab === "report" ? "page" : "false"}">Report</a></div>
     <div id="pane"></div>`;
   if ($("startBtn")) $("startBtn").onclick = () => monitor(true);
   if ($("stopBtn")) $("stopBtn").onclick = () => monitor(false);
@@ -1185,7 +1187,7 @@ async function renderRecordings(ex) {
   const box = document.createElement("div");
   box.className = "card no-print"; box.style.marginTop = "20px";
   box.innerHTML = `<div class="card-h" style="padding-bottom:8px"><h2>Exam recording</h2><span class="sp"></span><span class="t3" style="font-size:12px">${plural(files.length, "piece", "pieces")} of up to 10 min · ${gb >= 1 ? gb.toFixed(1) + " GB" : Math.round(gb * 1000) + " MB"} · kept 90 days</span></div>
-    <div class="mini-list">${files.map(f => `<div><span class="tc t3" style="font-size:12px;width:130px">${esc(new Date(f.modified).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }))}</span><span>${esc(f.name)}</span><a class="link" style="margin-left:auto" href="${media(f.url)}" download>Download</a></div>`).join("")}</div>`;
+    <div class="mini-list">${files.map(f => `<div><span class="tc t3" style="font-size:12px;width:130px">${esc(new Date(f.modified).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }))}</span><span>${esc(f.name)}</span><a class="link" style="margin-left:auto" href="${media(f.url)}" target="_blank" rel="noopener">Watch</a><a class="link" style="margin-left:12px" href="${media(f.url)}" download>Download</a></div>`).join("")}</div>`;
   $("pane").appendChild(box);
 }
 

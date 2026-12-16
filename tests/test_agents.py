@@ -461,7 +461,11 @@ def test_roles(client, classroom_setup, monkeypatch):
     assert client.get(f"/api/sessions/{sid}/attendance", headers=T).status_code == 200
     assert client.get("/api/courses", headers=T).status_code == 200  # read admin data
     assert client.post("/api/students", headers=T, json={"student_number": "Z", "full_name": "Z"}).status_code == 403
-    assert client.get("/api/exams", headers=T).status_code == 403
+    # every key may read exams: reports, review, evidence and recordings (17 Dec); only mentors run them
+    assert client.get("/api/exams", headers=T).status_code == 200
+    assert client.post("/api/exams", headers=T, json={"exam_code": "T", "classroom_id": classroom_setup["room"]["id"],
+                                                      "supervisor_name": "T"}).status_code == 403
+    assert client.put("/api/proctor/criteria", headers=T, json={}).status_code == 403
     assert client.get("/api/exams", headers=S).status_code == 200
     assert client.get(f"/api/sessions/{sid}/attendance", headers=S).status_code == 200  # mentors run general classes too (14 Dec)
     assert client.get("/api/events", headers=T).status_code == 403  # integrations: admin only

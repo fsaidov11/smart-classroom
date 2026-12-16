@@ -1,4 +1,5 @@
 import logging
+import re
 from contextlib import asynccontextmanager
 import threading
 from functools import partial
@@ -104,10 +105,25 @@ def admin_writes(request: Request, role: str = Depends(current_role)) -> None:
         raise HTTPException(403, f"the '{role}' role cannot change administration data")
 
 
+REVIEW_WRITES = re.compile(r"^/api/(alerts/\d+/review|exams/\d+/tracks/\d+/(identity|staff))$")
+LIVE_VIEW = re.compile(r"^/api/exams/\d+/(snapshot\.jpg|live\.mjpg)$")  # the live exam camera: mentors only
+
+
+def exam_access(request: Request, role: str = Depends(current_role)) -> None:
+    """Exams: everyone who signs in with a key may read them (reports, review, evidence, recordings)
+    and review alerts (decide, fix a name, mark the mentor). The live exam camera, starting, stopping and
+    the rules stay with exam mentors and administrators."""
+    path = request.url.path
+    if (request.method in ("GET", "HEAD") and not LIVE_VIEW.match(path)) or REVIEW_WRITES.match(path):
+        return
+    if role not in ("admin", "supervisor"):
+        raise HTTPException(403, f"the '{role}' role cannot do this")
+
+
 app.include_router(admin.router, prefix="/api", tags=["administration"], dependencies=[Depends(admin_writes)])
 app.include_router(attendance.router, prefix="/api", tags=["agent 1: attendance"], dependencies=[Depends(require("teacher", "supervisor"))])
 app.include_router(activity.router, prefix="/api", tags=["agent 2: classroom activity"], dependencies=[Depends(require("teacher", "supervisor"))])
-app.include_router(exam.router, prefix="/api", tags=["agent 3: exam invigilation"], dependencies=[Depends(require("supervisor"))])
+app.include_router(exam.router, prefix="/api", tags=["agent 3: exam invigilation"], dependencies=[Depends(exam_access)])
 app.include_router(quick.router, prefix="/api", tags=["one-click start"], dependencies=[Depends(require("teacher", "supervisor"))])
 app.include_router(system.router, prefix="/api", tags=["system"])
 app.include_router(members.router, prefix="/api", tags=["people and access keys"])
