@@ -403,6 +403,10 @@ def render_pdf(page_html: str) -> bytes:
 
 
 def pdf_response(page_html: str, name: str):
-    from fastapi.responses import Response
-    return Response(render_pdf(page_html), media_type="application/pdf",
+    from fastapi.responses import HTMLResponse, Response
+    try:
+        data = render_pdf(page_html)
+    except Exception:  # no headless Chromium on this server (lite image): print-ready page, browser saves PDF
+        return HTMLResponse(page_html.replace("</body>", "<script>addEventListener('load',()=>print())</script></body>"))
+    return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'})
