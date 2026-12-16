@@ -16,6 +16,10 @@ from dataclasses import asdict, dataclass, field
 class ProctorPolicy:
     # --- gaze (head direction, measured against the person's OWN usual direction) ---
     gaze_enabled: bool = True
+    # standing compared with the row, for a student who never sat still long enough to learn a seat. Off: from
+    # room 403's corner camera seated students near it look as tall as a standing one (16 Dec, exam 49 replay:
+    # as many false alarms as real ones). Needs a trained standing model.
+    standing_without_seat: bool = False
     side_yaw_deg: float = 32.0  # head turned this far from the person's usual direction = "looking aside"
     back_yaw_deg: float = 62.0  # ... this far = "looking behind"
     gaze_dwell_s: float = 4.0  # continuous look aside before an event (shorter = a normal glance)
@@ -55,7 +59,7 @@ EVENT_TYPES: dict[str, tuple[str, str, float, str]] = {
     "photo_pose": ("device", "critical", 60.0, "Hands up as if taking a photo"),
     "hands_hidden": ("device", "high", 30.0, "Hands under the desk, looking down"),
     "head_down_still": ("device", "high", 40.0, "Head far down and still"),
-    "talking": ("gaze", "high", 30.0, "Talking to a neighbour"),
+    "talking": ("gaze", "watch", 18.0, "Talking to a neighbour"),  # watch until a trained talking model exists
     "stood_up": ("presence", "high", 30.0, "Stood up during the exam"),
     "head_hands": ("device", "watch", 20.0, "Head down, hands at the head or face covered"),
     "one_hand_hidden": ("device", "watch", 16.0, "One hand hidden below the desk"),
@@ -70,6 +74,7 @@ EVENT_TYPES: dict[str, tuple[str, str, float, str]] = {
     "left_seat": ("presence", "info", 4.0, "Away from the seat"),
     "laptop_visible": ("device", "watch", 14.0, "Laptop in front of the student"),
     "book_visible": ("device", "watch", 12.0, "Book or notes on the desk"),
+    "calculator_visible": ("device", "watch", 10.0, "Calculator on the desk"),
     "unknown_person": ("presence", "watch", 10.0, "Face not on the student list"),
     "repeated_head_turns": ("gaze", "info", 6.0, "Repeated head turns"),
     "close_interaction": ("gaze", "watch", 10.0, "Neighbours close, facing each other"),

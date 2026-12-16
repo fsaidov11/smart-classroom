@@ -109,7 +109,7 @@ EVENTS = {
            "unnatural_pose": "Неестественная поза", "phone_visible": "Телефон в поле зрения", "gaze_aside_down": "Взгляд на работу соседа",
            "gaze_aside": "Долгий взгляд в сторону", "gaze_repeated": "Повторные взгляды в сторону", "looking_behind": "Взгляд назад",
            "extra_person": "Лишний человек в аудитории", "restricted_zone": "Человек в запретной зоне", "left_seat": "Отсутствие на месте",
-           "laptop_visible": "Ноутбук перед студентом", "book_visible": "Книга или записи на столе", "unknown_person": "Лицо не из списка",
+           "laptop_visible": "Ноутбук перед студентом", "book_visible": "Книга или записи на столе", "calculator_visible": "Калькулятор на столе", "unknown_person": "Лицо не из списка",
            "repeated_head_turns": "Частые повороты головы", "close_interaction": "Соседи повёрнуты друг к другу"},
     "tg": {"phone_photo": "Аксбардории экран ё варақ", "phone_held": "Телефон дар дасти донишҷӯ", "photo_pose": "Дастҳо барои аксбардорӣ боло",
            "hands_hidden": "Дастҳо зери миз, нигоҳ ба поён", "head_down_still": "Сар хеле поён", "talking": "Гуфтугӯ бо ҳамсоя",
@@ -117,7 +117,7 @@ EVENTS = {
            "unnatural_pose": "Ҳолати ғайритабиӣ", "phone_visible": "Телефон намоён", "gaze_aside_down": "Нигоҳ ба кори ҳамсоя",
            "gaze_aside": "Нигоҳи дароз ба паҳлӯ", "gaze_repeated": "Нигоҳҳои такрорӣ ба паҳлӯ", "looking_behind": "Нигоҳ ба қафо",
            "extra_person": "Шахси иловагӣ дар синф", "restricted_zone": "Шахс дар минтақаи манъшуда", "left_seat": "Набудан дар ҷой",
-           "laptop_visible": "Ноутбук дар назди донишҷӯ", "book_visible": "Китоб ё қайдҳо дар миз", "unknown_person": "Чеҳра аз рӯйхат нест",
+           "laptop_visible": "Ноутбук дар назди донишҷӯ", "book_visible": "Китоб ё қайдҳо дар миз", "calculator_visible": "Калкулятор дар миз", "unknown_person": "Чеҳра аз рӯйхат нест",
            "repeated_head_turns": "Гардишҳои зиёди сар", "close_interaction": "Ҳамсояҳо рӯ ба рӯи ҳам"},
 }
 

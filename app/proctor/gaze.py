@@ -75,8 +75,11 @@ class GazeAnalyzer:
             dx = q.center[0] - p.center[0]
             if (side == RIGHT and dx <= 0.2 * w) or (side == LEFT and dx >= -0.2 * w):
                 continue
+            ph, qh = p.box[3] - p.box[1], q.box[3] - q.box[1]
+            if max(ph, qh) > 1.8 * max(1.0, min(ph, qh)) or abs(q.center[1] - p.center[1]) > 0.8 * max(ph, qh):
+                continue  # not a neighbour: nearer to or farther from the camera, another row
             d = (dx * dx + (1.6 * abs(q.center[1] - p.center[1])) ** 2) ** 0.5
-            if d < best_d and abs(dx) <= 4.0 * w:
+            if d < best_d and abs(dx) <= 3.0 * w:
                 best, best_d = q, d
         return best
 

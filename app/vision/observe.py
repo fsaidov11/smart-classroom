@@ -326,7 +326,7 @@ class Observer:
         h, w = frame.shape[:2]
         dets = self.detector.detect(frame)
         people = merge_body_parts([d for d in dets if d.label == "person"])
-        phones = [d for d in dets if d.label == "cell_phone"]
+        phones, calculators = self._split_calculators(frame, [d for d in dets if d.label == "cell_phone"])
         faces: list[DetectedFace] = self.faces.detect(frame, embed=self.embed, pose=True)
 
         # Faces: assign each to the smallest person box whose upper 60% contains its centre.
@@ -408,17 +408,24 @@ class Observer:
             except Exception:  # pose is optional; never break the frame
                 pose_ok = False
         if isinstance(self.tracker, ByteTracker):
-            # a track born from a weak detection is a person only once a face or a head over two shoulders is
-            # seen (a coat on a chair has neither); until then it is left out
-            weak = {tr.id: tr for tr in self.tracker.active() if tr.weak and not tr.verified}
-            if weak:
+            # every track is a person only once a face, or a clear head over two clear shoulders, was seen twice
+            # (15 Dec, room 403: a bag on a chair by the door was a confident "person", then "talking");
+            # until then it is left out: no box, no events
+            unproven = {tr.id: tr for tr in self.tracker.active() if not tr.verified}
+            if unproven:
                 for p in persons:
-                    tr = weak.get(p.track_id)
-                    if tr is not None and (p.face_box is not None or (p.kp is not None and head_bow(p.kp) is not None)):
-                        tr.verified = True
-                persons = [p for p in persons if p.track_id not in weak or weak[p.track_id].verified]
+                    tr = unproven.get(p.track_id)
+                    if tr is not None and looks_human(p):
+                        tr.proof = getattr(tr, "proof", 0) + 1
+                        if tr.proof >= 2:
+                            tr.verified = True
+                persons = [p for p in persons if p.track_id not in unproven or unproven[p.track_id].verified]
         # follow the hands: zoom on each student's wrists (pose first, so we know where the hands are)
         held = self._scan_hands(frame, persons, aux, keyboards) if self.phone_scan else ([], [])
+        if held[0]:  # the close-up hand scan finds "phones" on its own: a calculator is not one there either
+            kept, more = self._split_calculators(frame, [d for _, d in held[0]])
+            calculators += [Detection("calculator", d.score, d.box) for d in more]
+            held = ([(tid, d) for tid, d in held[0] if not any(d.box == c.box for c in more)], held[1])
         if pose_ok:
             phones, held = self._hand_check(phones, held, persons, keyboards, t)
             for p in persons:  # re-derive the per-person phone flag after the hand check
@@ -426,7 +433,7 @@ class Observer:
                 if not p.phone:
                     p.phone_score = 0.0
         obs = FrameObservation(t, w, h, persons, phones, pose_ok, entered, exited)
-        obs.objects = [d for d in dets if d.label in ("laptop", "book", "tv", "mouse", "keyboard")]
+        obs.objects = [d for d in dets if d.label in ("laptop", "book", "tv", "mouse", "keyboard")] + calculators
         obs.held_phones, obs.scanned = held
         if self.second_look is not None:
             self._second_look(frame, obs, t)
@@ -440,12 +447,35 @@ class Observer:
         return obs
 
 
+    def _split_calculators(self, frame: np.ndarray, phones: list) -> tuple[list, list]:
+        """The detector knows no calculator: it calls one a phone (15 Dec, room 403: every calculator on the desks
+        of a calculus exam was a "phone"). A calculator's box is full of small key edges, a phone's is a smooth
+        screen or case. Calculators lie still, so each desk spot remembers its sightings and goes by the majority."""
+        votes = self.__dict__.setdefault("_calc_votes", {})
+        keep, calcs = [], []
+        for d in phones:
+            cx, cy = d.center
+            size = max(1.0, max(d.box[2] - d.box[0], d.box[3] - d.box[1]))
+            key = (round(cx / size), round(cy / size))
+            v = votes.setdefault(key, [0, 0])
+            v[0] += keypad_like(frame, d.box)
+            v[1] += 1
+            if v[1] > 40:  # forget slowly: a phone may be put down where a calculator was
+                v[0], v[1] = v[0] * 0.5, v[1] * 0.5
+            if (v[0] / v[1]) >= 0.5:
+                calcs.append(Detection("calculator", d.score, d.box))
+            else:
+                keep.append(d)
+        return keep, calcs
+
     def _second_look(self, frame: np.ndarray, obs: FrameObservation, t: float) -> None:
         """Collect OWLv2 answers that arrived, then send at most one suspicious student's desk to it."""
         live = {p.track_id: p for p in obs.persons}
         got = set()
         for tid, score, box, _t0 in self.second_look.take():
             ph = Detection("cell_phone", score, box)
+            if keypad_like(frame, box):
+                continue  # OWLv2 also calls a calculator a phone at times
             # the desk crop also shows the neighbours' desks: the phone goes to whoever it belongs to
             # (same owner rule as every other phone), not to the student whose crop it came from
             holders = phone_holders(ph, obs.persons)
@@ -544,6 +574,38 @@ def mouth_ratio(lm) -> float | None:
         return None
 
 
+def keypad_like(frame: np.ndarray, box) -> bool:
+    """Many small key edges inside the box: a calculator, not a phone. Measured on 69 detector boxes from
+    rooms 403/404: calculators 0.19-0.35 edge density, phones (screen or case, flat or in hand) 0.10-0.18."""
+    import cv2
+    x1, y1, x2, y2 = (int(v) for v in box)
+    w, h = x2 - x1, y2 - y1
+    if w < 12 or h < 12:
+        return False
+    g = frame[max(0, y1 + h // 10):y2 - h // 10, max(0, x1 + w // 10):x2 - w // 10]
+    if g.size == 0:
+        return False
+    g = cv2.resize(cv2.cvtColor(g, cv2.COLOR_BGR2GRAY), (64, 64))
+    edges = cv2.Canny(g, 60, 150).mean() / 255
+    th = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 11, -8)
+    _, _, st, _ = cv2.connectedComponentsWithStats(th)
+    keys = sum(1 for x in st[1:] if 4 <= x[4] <= 120)
+    return edges >= 0.19 and keys >= 15
+
+
+def looks_human(p) -> bool:
+    """A face, or a head point over two shoulders that are all clearly found and fit the box (a bag's
+    pose has weak, scattered points)."""
+    if p.face_box is not None:
+        return True
+    kp = p.kp
+    if kp is None or kp[5, 2] < 0.4 or kp[6, 2] < 0.4 or max(kp[i, 2] for i in (0, 1, 2)) < 0.35:
+        return False
+    sw = float(np.hypot(*(kp[5, :2] - kp[6, :2])))
+    bw = p.box[2] - p.box[0]
+    return 0.2 * bw <= sw <= 1.2 * bw
+
+
 def upper_body_of(a: Box, b: Box) -> bool:
     """Box a is the upper body of the person in box b: its centre is over b, it starts near b's top and
     ends above b's middle (arms reaching over the desk may stick out to the side)."""
@@ -551,6 +613,15 @@ def upper_body_of(a: Box, b: Box) -> bool:
     cx = (a[0] + a[2]) / 2
     return (_overlap(a, b) >= 0.45 and b[0] <= cx <= b[2] and abs(a[1] - b[1]) <= 0.12 * bh
             and a[3] <= b[1] + 0.6 * bh)
+
+
+def lower_part_of(a: Box, b: Box) -> bool:
+    """Box a is the legs or shoes of the person in box b (15 Dec: a student's feet under the desk were a
+    second "student"): small, centred under b, in b's lower part, ending near b's bottom."""
+    bh, ah = b[3] - b[1], a[3] - a[1]
+    cx = (a[0] + a[2]) / 2
+    return (_overlap(a, b) >= 0.5 and b[0] <= cx <= b[2] and a[1] >= b[1] + 0.45 * bh
+            and abs(a[3] - b[3]) <= 0.2 * bh and (a[2] - a[0]) * ah <= 0.5 * (b[2] - b[0]) * bh)
 
 
 def merge_body_parts(people: list) -> list:
@@ -566,7 +637,7 @@ def merge_body_parts(people: list) -> list:
         for big in out:
             b = big.box
             bh = b[3] - b[1]
-            if upper_body_of(a, b) and (a[2] - a[0]) * ah <= 0.75 * (b[2] - b[0]) * bh:
+            if (upper_body_of(a, b) and (a[2] - a[0]) * ah <= 0.75 * (b[2] - b[0]) * bh) or lower_part_of(a, b):
                 part_of = big
                 break
         if part_of is None:

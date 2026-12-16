@@ -91,9 +91,9 @@ class Settings(BaseSettings):
     exam_clip_pre_s: float = 6.0  # evidence clip: seconds before the event ...
     exam_clip_post_s: float = 5.0  # ... and after it
     exam_clip_max_width: int = 960
-    exam_identity_accept: float = 0.38  # face-track match to the roster; see docs/proctoring.md
+    exam_identity_accept: float = 0.45  # face-track match to the roster; see docs/proctoring.md
     exam_identity_margin: float = 0.12
-    exam_identity_min_faces: int = 3
+    exam_identity_min_faces: int = 5
     exam_identity_min_px: int = 28
     exam_identity_embed: bool = True
     # Second look (OWLv2) at the desk and hands of students who already look suspicious; off when the model

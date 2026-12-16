@@ -643,12 +643,12 @@ function pageGuide() {
     ${sec("signals", "What is raised in an exam", "edit on the Criteria page", `<div class="g-grid">
       ${item("Red flag", "Photographing the paper or screen with a phone; both hands held up like taking a photo.")}
       ${item("Phone", "A phone in the hands, on the desk or in the lap (also when lying flat under a bowed head).")}
-      ${item("Talking", "Two neighbours turned to each other, or the mouth moving while turned to a neighbour.")}
+      ${item("Talking", "Two neighbours turned to each other, or in turns, for 5 s. A watch signal: still often wrong, so always check the clip.")}
       ${item("Standing up", "A student who was seated stands for 3 s or more.")}
-      ${item("Head down", "Head far down and still for 10 s; a hand held on the face; a face kept hidden.")}
+      ${item("Head down", "Only together with a hand out of sight under the desk (holding a phone there). Head down alone is thinking or writing and is not raised.")}
       ${item("Hands", "Both hands under the desk, or one hand hidden below the desk for 20 s.")}
       ${item("Looking", "At a neighbour's work, behind, many glances to one side, leaning towards a neighbour.")}
-      ${item("Other", "A laptop or notes (by exam type), someone not on the student list, leaving the seat.")}</div>
+      ${item("Other", "A laptop or notes (by exam type), someone not on the student list, leaving the seat. Calculators are allowed and never counted as phones.")}</div>
       <p class="t3" style="font-size:13px;margin:12px 0 0">Every event is a signal to check, never proof. A thinking student can look like a suspicious one: watch the clip before confirming.</p>`)}
     ${sec("class", "Running a class", "teachers", `
       ${item("Start", "Press <b>Start class</b> on the room, or plan it on the Schedule (once or every week).")}
@@ -845,7 +845,7 @@ function paneLive() {
   const ex = S.exam, ph = phase();
   const monitor = `<div class="monitor" id="monitor">${ex.running ? `<span class="msg">Waiting for the first analysed picture</span><img id="liveImg" alt="Live camera with names" src="${media(`/exams/${ex.id}/live.mjpg`)}" onload="this.previousElementSibling&&this.previousElementSibling.classList.contains('msg')&&this.previousElementSibling.remove();drawZones()"><div class="zone-layer" id="zones"></div><span class="tag"><span class="rec">${ph === "checkin" ? "CHECK-IN" : "REC"}</span><span class="tc t2" id="liveTc">${S.state ? tc(S.state.t) : ""}</span></span><span class="tag r">${esc(roomName(ex.classroom_id))}</span>`
       : `<div class="msg">${ex.status === "ended" ? "This exam has ended. See Students, Review and Report" : ex.course_id ? "Press Start check-in when students are seated. Each student looks at the camera for a few seconds to be verified, then you start the exam" : "Press Start monitoring when the students are seated"}</div>`}</div>
-    <div class="under no-print">${ex.running ? `<button class="btn sm${S.state && S.state.staff ? "" : " primary"}" id="pickMentor">Pick the mentor</button><button class="link" id="zoneBtn">Mark the mentor area</button><span class="t3" id="zoneHint">People inside it are never tracked</span><span style="flex:1"></span>${S.state && S.state.staff ? `<span class="t3">${plural(S.state.staff, "mentor", "mentors")} not tracked</span>` : ""}` : ""}</div>`;
+    <div class="under no-print">${ex.running ? `<button class="btn sm${S.state && S.state.staff ? "" : " primary"}" id="pickMentor" title="Click a person to make them the mentor; click a grey Mentor box to make them a student again">${S.state && S.state.staff ? "Change the mentor" : "Pick the mentor"}</button><button class="link" id="zoneBtn">Mark the mentor area</button><span class="t3" id="zoneHint">People inside it are never tracked</span><span style="flex:1"></span>${S.state && S.state.staff ? `<span class="t3">${plural(S.state.staff, "mentor", "mentors")} not tracked</span>` : ""}` : ""}</div>`;
   if (ph === "checkin") {
     $("pane").innerHTML = `<div class="live"><div>${monitor}</div><div class="side-col"><div class="card checkin" id="checkin"></div></div></div>
       <div class="card" style="margin-top:20px"><div class="card-h"><h2>Face check-in</h2><span class="sp"></span><span class="t3" style="font-size:12px">Ask each student to look at the camera for 3 seconds</span></div><div class="ci-grid" id="ciGrid"></div></div>`;
@@ -1112,20 +1112,28 @@ async function markMentor(tid, who) {
     if (S.tab === "review") paneReview(); else if (S.tab === "live") paneLive();
   } catch (e) { toast("Not saved", e.message, "high"); }
 }
+async function unmarkMentor(tid) {
+  if (!confirm(`#${tid} is shown as the mentor. Make them a student again? Use this when a student sits in the mentor area or the mentor and a student swapped places.`)) return;
+  try { await api(`/exams/${S.exam.id}/tracks/${tid}/staff`, { method: "DELETE" }); toast("Student again", `#${tid} is tracked from now on`); paneLive(); }
+  catch (e) { toast("Not saved", e.message, "high"); }
+}
 function bindPickMentor() {
   const btn = $("pickMentor"); if (!btn) return;
   btn.onclick = () => {
     const layer = $("zones"), r = zoneRect();
     if (!layer || !r || !S.state || !S.state.frame) return toast("Wait for the picture", "Then click the mentor on it", "watch");
-    layer.classList.add("drawing", "picking"); $("zoneHint").textContent = "Click the mentor on the picture. Esc to cancel";
+    layer.classList.add("drawing", "picking"); $("zoneHint").textContent = "Click the mentor, or a grey Mentor box to make them a student again. Esc to cancel";
     layer.onmousedown = null; layer.onmousemove = null;
     layer.onmouseup = e => {
       const b = layer.getBoundingClientRect(), [fw, fh] = S.state.frame;
       const x = (e.clientX - b.left - r.x) / r.w * fw, y = (e.clientY - b.top - r.y) / r.h * fh;
-      const hits = (S.state.students || []).filter(s => s.box && s.track_id != null && x >= s.box[0] && x <= s.box[2] && y >= s.box[1] && y <= s.box[3])
-        .sort((p, q) => (p.box[2] - p.box[0]) * (p.box[3] - p.box[1]) - (q.box[2] - q.box[0]) * (q.box[3] - q.box[1]));
+      const area = b => (b[2] - b[0]) * (b[3] - b[1]), inside = b => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
+      const hits = [...(S.state.students || []).filter(s => s.box && s.track_id != null && inside(s.box)),
+                    ...(S.state.staff_boxes || []).filter(s => inside(s.box)).map(s => ({ ...s, staff: true }))]
+        .sort((p, q) => area(p.box) - area(q.box));
       layer.classList.remove("drawing", "picking"); layer.onmouseup = null; $("zoneHint").textContent = "People inside it are never tracked";
-      if (!hits.length) return toast("Nobody there", "Click inside the mentor's box", "watch");
+      if (!hits.length) return toast("Nobody there", "Click inside a person's box", "watch");
+      if (hits[0].staff) return unmarkMentor(hits[0].track_id);
       markMentor(hits[0].track_id, hits[0].label);
     };
   };

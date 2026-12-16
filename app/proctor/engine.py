@@ -23,6 +23,18 @@ from app.proctor.policy import EVENT_TYPES, ProctorPolicy
 from app.vision.observe import FrameObservation, phone_holders
 
 
+def hand_below_desk(p) -> bool:
+    """A hand out of sight under the desk: both hands hidden, or one wrist lost while the other is on the desk
+    and the shoulders are clearly seen."""
+    if getattr(p, "hands_hidden", None) is True:
+        return True
+    kp = getattr(p, "kp", None)
+    if kp is None or float(min(kp[5][2], kp[6][2])) < 0.3:
+        return False
+    c1, c2 = float(kp[9][2]), float(kp[10][2])
+    return min(c1, c2) < 0.15 and max(c1, c2) >= 0.4
+
+
 def standing_in_row(p, persons) -> bool:
     """A person far taller than the students sitting at the same depth of the room, head well above theirs."""
     x1, y1, x2, y2 = p.box
@@ -35,7 +47,7 @@ def standing_in_row(p, persons) -> bool:
     if any(q is not p and (_overlap_frac(q.box, p.box) > 0.35 or _overlap_frac(p.box, q.box) > 0.35) for q in persons):
         return False  # two boxes on one seated student (upper body + whole body): not a standing person
     mh = statistics.median(q.box[3] - q.box[1] for q in row)
-    return h >= 1.8 * mh and y1 < min(q.box[1] for q in row) - 0.3 * mh
+    return h >= 2.0 * mh and y1 < min(q.box[1] for q in row) - 0.5 * mh
 
 
 def _overlap_frac(a, b) -> float:
@@ -90,6 +102,8 @@ class ProctorEngine:
         self.ignore_zones: list[tuple[float, float, float, float]] = []
         self.staff_tracks: set[int] = set()
         self.staff_embs: list[np.ndarray] = []
+        self.staff_emb_of: dict[int, np.ndarray] = {}  # which picked mentor each face sample came from
+        self.not_staff: set[int] = set()  # picked as "not the mentor": never staff, even inside the mentor area
 
     def reset_observations(self) -> None:
         self.rule_engine.reset_observations()
@@ -106,6 +120,9 @@ class ProctorEngine:
         """Remove the mentor(s) from the observation: nothing about them is tracked, scored or raised."""
         staff, keep = [], []
         for p in obs.persons:
+            if p.track_id in self.not_staff:
+                keep.append(p)
+                continue
             is_staff = p.track_id in self.staff_tracks or self._in_zone(*p.foot_point, obs.width, obs.height)
             if not is_staff and self.staff_embs and p.embedding is not None:
                 if max(float(np.dot(p.embedding, e)) for e in self.staff_embs) >= 0.45:
@@ -131,13 +148,24 @@ class ProctorEngine:
 
     def mark_staff(self, track_id: int) -> None:
         self.staff_tracks.add(track_id)
+        self.not_staff.discard(track_id)
         emb = self.book.mean_embedding(track_id)
         if emb is not None:
             self.staff_embs.append(emb)
+            self.staff_emb_of[track_id] = emb
         self.book.ids.pop(track_id, None)
         for e in self.events:
             if e.track_id == track_id:
                 self.dismissed.add(e.alert_id)
+
+    def unmark_staff(self, track_id: int) -> None:
+        """Not the mentor (picked by mistake, or a student sitting in the mentor area, or mentor and student
+        swapped places): tracked as a student again from now on."""
+        self.staff_tracks.discard(track_id)
+        self.not_staff.add(track_id)
+        emb = self.staff_emb_of.pop(track_id, None)
+        if emb is not None:
+            self.staff_embs = [e for e in self.staff_embs if e is not emb]
 
     def verify(self, student_id: int, how: str = "mentor") -> None:
         self.verified[student_id] = (how, self.now)
@@ -179,6 +207,17 @@ class ProctorEngine:
         cands += self._hand_on_face(obs)
         cands += self._one_hand_hidden(obs)
         cands += self._talking(obs)
+        # Head down is how students think and write. It counts only with a hand out of sight under the desk at
+        # the same time (holding a phone there): 15-16 Dec, room 403, the mentors' rule.
+        hand_down = self.__dict__.setdefault("_hand_down_t", {})
+        for p in obs.persons:
+            if hand_below_desk(p):
+                hand_down[p.track_id] = obs.t
+        cands = [c for c in cands if c.type not in ("head_down_still", "head_hands")
+                 or obs.t - hand_down.get(c.track_id, -1e9) <= 8.0]
+        for c in cands:
+            if c.type in ("head_down_still", "head_hands"):
+                c.description = c.description.rstrip(".") + ", with a hand under the desk."
         photos = self._photos(obs)
         # the red flag says it all: no plain "phone visible" for the same person for a minute after it
         cands = [c for c in cands if not (c.type == "phone_visible" and c.track_id is not None
@@ -440,13 +479,17 @@ class ProctorEngine:
                 # sitting at the same depth of the room (15 Dec, room 403: a student stood 25 s from the start)
                 seat = self.__dict__.setdefault("_free_seats", {}).setdefault(p.track_id, {"ev": -1e9, "box": p.box})
                 seat["box"] = p.box
-                if not standing_in_row(p, obs.persons):
+                age = obs.t - hh[0][0]
+                if (not getattr(self.policy, "standing_without_seat", False) or not standing_in_row(p, obs.persons)
+                        or age < 5.0 or p.standing is False):
                     since.pop(p.track_id, None)
                     continue
             else:
                 # standing up raises the head by about half the seated height and shows the legs (a taller box);
                 # sitting up straight after hunching over the desk raises it ~30% and does not (demo video)
-                risen = (y1 - seat["top"]) / seat["h"] - common < -0.45 and h >= 1.15 * seat["h"]
+                # the body pose says "seated" (thighs level with the hips): a box that grew to show the legs
+                # (16 Dec, exam 49: 8 seated students "stood up" that way)
+                risen = (y1 - seat["top"]) / seat["h"] - common < -0.45 and h >= 1.15 * seat["h"] and p.standing is not False
                 if not risen:
                     seat["last_t"], seat["box"] = obs.t, p.box
                     since.pop(p.track_id, None)
@@ -762,7 +805,7 @@ class ProctorEngine:
             start = self._talk_start.setdefault(pair, obs.t)
             for tid in pair:
                 self._flag(tid, "talking", obs.t, 4)
-            if obs.t - start >= 3.0 and obs.t - self._talk_last.get(pair, -1e9) >= 90:
+            if obs.t - start >= 5.0 and obs.t - self._talk_last.get(pair, -1e9) >= 90:
                 self._talk_last[pair] = obs.t
                 cat, sev, wt, _ = EVENT_TYPES["talking"]
                 why = "turned to each other" if mutual else "turned to a neighbour"
@@ -785,7 +828,7 @@ class ProctorEngine:
             start = self._talk_start.setdefault(pair, obs.t)
             for tid in pair:
                 self._flag(tid, "talking", obs.t, 4)
-            if obs.t - start >= 3.0 and obs.t - self._talk_last.get(pair, -1e9) >= 90:
+            if obs.t - start >= 5.0 and obs.t - self._talk_last.get(pair, -1e9) >= 90:
                 self._talk_last[pair] = obs.t
                 cat, sev, wt, _ = EVENT_TYPES["talking"]
                 boxes = [q.box for q in obs.persons if q.track_id in pair]
@@ -950,8 +993,8 @@ class ProctorEngine:
         """A laptop or book in front of a person (the desk is below the face, in the lower box)."""
         out, active = [], set()
         for o in obs.objects:
-            typ = "laptop_visible" if o.label == "laptop" else "book_visible"
-            if typ in self.blocked:
+            typ = {"laptop": "laptop_visible", "book": "book_visible", "calculator": "calculator_visible"}.get(o.label)
+            if typ is None or typ in self.blocked:
                 continue
             cx, cy = o.center
             best = None
@@ -972,7 +1015,7 @@ class ProctorEngine:
             if obs.t - start >= self.policy.object_dwell_s and obs.t - last >= 300:
                 self._obj_last[k] = obs.t
                 cat, sev, wt, label = EVENT_TYPES[typ]
-                what = "A laptop" if o.label == "laptop" else "A book or notebook"
+                what = {"laptop": "A laptop", "calculator": "A calculator"}.get(o.label, "A book or notebook")
                 out.append(AlertCandidate(typ, f"t{p.track_id}", obs.t, round(o.score, 2),
                                           f"{what} was in front of {self.name_of(p.track_id)} for "
                                           f"{obs.t - start:.0f} s.", [o.box, p.box], p.track_id, cat, sev, wt))

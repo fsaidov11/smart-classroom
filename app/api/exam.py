@@ -722,6 +722,21 @@ def mark_mentor(exam_id: int, track_id: int, db: Session = Depends(get_db), agen
     return {"ok": True, "alerts_dismissed": n}
 
 
+@router.delete("/exams/{exam_id}/tracks/{track_id}/staff")
+def unmark_mentor(exam_id: int, track_id: int, db: Session = Depends(get_db), agent: ExamAgent = Depends(get_exam)):
+    """Not the mentor: track this person as a student again (also inside the mentor area)."""
+    _exam(db, exam_id)
+    if not agent.running(exam_id):
+        raise HTTPException(409, "the exam is not running")
+    try:
+        agent.unmark_staff(exam_id, track_id)
+    except ExamError as e:
+        raise HTTPException(409, str(e)) from None
+    audit(db, "exam.unmark_mentor", "exam_session", exam_id, track=track_id)
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/proctor/rooms/{room_id}/mentor-zone")
 def get_zone(room_id: int):
     from app.proctor import zones

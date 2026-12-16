@@ -109,3 +109,37 @@ def test_upper_body_alone_keeps_the_track():
     first = ids[0]
     ids = tr.update([(1310, 434, 1515, 586)], [0.8], 4.0)   # only the bent-over upper body found
     assert ids[0] == first
+
+
+def test_feet_under_the_desk_are_not_a_second_student():
+    from app.vision.detector import Detection
+    from app.vision.observe import merge_body_parts
+    body = Detection("person", 0.8, (0, 0, 265, 600))
+    feet = Detection("person", 0.5, (130, 370, 280, 600))   # 15 Dec: shoes boxed as "#292"
+    neighbour = Detection("person", 0.8, (300, 0, 560, 600))
+    out = merge_body_parts([body, feet, neighbour])
+    assert feet not in out and len(out) == 2
+
+
+def test_a_calculator_is_not_a_phone():
+    import cv2
+    import numpy as np
+    from app.vision.observe import keypad_like
+    frame = np.full((200, 400, 3), 235, np.uint8)
+    cv2.rectangle(frame, (20, 20), (120, 180), (30, 30, 30), -1)          # calculator body
+    for r in range(9):
+        for c in range(5):
+            cv2.rectangle(frame, (28 + c * 18, 60 + r * 13), (38 + c * 18, 66 + r * 13), (200, 200, 200), -1)  # keys
+    cv2.rectangle(frame, (220, 20), (300, 180), (20, 20, 20), -1)         # a phone: a smooth dark screen
+    assert keypad_like(frame, (20, 20, 120, 180)) and not keypad_like(frame, (220, 20, 300, 180))
+
+
+def test_a_bag_is_not_a_person():
+    import numpy as np
+    from app.vision.observe import PersonObs
+    from app.vision.observe import looks_human
+    p = PersonObs(1, (0, 0, 100, 200), 0.8)
+    p.kp = np.zeros((17, 3)); p.kp[:, 2] = 0.15                          # a bag: weak, scattered points
+    assert not looks_human(p)
+    p.kp[5] = (30, 60, 0.8); p.kp[6] = (75, 60, 0.8); p.kp[0] = (52, 30, 0.6)  # head over two shoulders
+    assert looks_human(p)

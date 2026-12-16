@@ -284,8 +284,8 @@ class ExamAgent:
                 r = by_track.get(p.track_id, {})
                 lvl = r.get("level", "ok")
                 now = r.get("now") or []
-                hot = [f for f in now if f in ("red flag", "phone", "talking", "head down", "standing")]
-                aside = [f for f in now if f.startswith("looking") or f in ("hands hidden", "leaning", "hands at head")]
+                hot = [f for f in now if f in ("red flag", "phone", "standing")]
+                aside = [f for f in now if f.startswith("looking") or f in ("hands hidden", "hand hidden", "leaning", "talking")]
                 # colour = what is happening RIGHT NOW first, then the score so far
                 color = "red" if (hot or lvl == "review") else "amber" if (aside or lvl == "watch") else "green"
                 what = (hot or aside)[:1]
@@ -343,7 +343,8 @@ class ExamAgent:
                          "expected": rules.expected_people, "tracks_total": obs.tracks_created_total,
                          "checkin": engine.checkin(obs), "exam_type": policy.exam_type,
                          "phase": engine.phase, "begun_s": engine.begun_t, "staff": len(staff),
-                         "zones": engine.ignore_zones, "frame": [int(frame.shape[1]), int(frame.shape[0])]}
+                         "zones": engine.ignore_zones, "frame": [int(frame.shape[1]), int(frame.shape[0])],
+                         "staff_boxes": [{"track_id": q.track_id, "box": [round(v) for v in q.box]} for q in staff]}
                 # so the mentor never forgets a running exam: time left before it ends by itself, and how
                 # long nobody has been in view (the students have left, the exam is probably over)
                 lp = self.registry._loops.get(("exam", exam_id))
@@ -439,6 +440,9 @@ class ExamAgent:
 
     def mark_staff(self, exam_id: int, track_id: int) -> None:
         self._engine(exam_id).mark_staff(track_id)
+
+    def unmark_staff(self, exam_id: int, track_id: int) -> None:
+        self._engine(exam_id).unmark_staff(track_id)
 
     def set_zones(self, room_id: int, zones) -> None:
         """A new mentor area applies at once to exams running in that room."""

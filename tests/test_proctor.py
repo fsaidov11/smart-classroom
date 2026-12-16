@@ -18,6 +18,12 @@ def person(tid, x, yaw=0.0, pitch=-10.0, emb=None, face=True):
     return p
 
 
+def hand_hidden(p):
+    """A hand out of sight under the desk (head-down events need it)."""
+    p.hands_hidden = True
+    return p
+
+
 def engine(**policy):
     book = IdentityBook(None, {}, accept=0.4, margin=0.1, min_faces=3, min_px=20)
     return ProctorEngine(ExamRules(), ProctorPolicy(**policy), book)
@@ -232,7 +238,7 @@ def test_phone_goes_to_the_person_whose_face_is_above_it_not_a_loose_box():
 def test_two_neighbours_turned_to_each_other_are_talking_and_both_count():
     eng = engine()
     base = [[person(1, 100), person(2, 260)]] * 30
-    talk = [[person(1, 100, yaw=50), person(2, 260, yaw=-50)]] * 10  # facing each other for 5 s
+    talk = [[person(1, 100, yaw=50), person(2, 260, yaw=-50)]] * 14  # facing each other for 7 s (5 s needed)
     out, _ = run(eng, base + talk)
     t = [c for c in out if c.type == "talking"]
     assert len(t) == 1 and set([t[0].track_id] + t[0].also) == {1, 2}
@@ -351,9 +357,16 @@ def test_head_far_down_and_still_for_10_seconds_is_raised_but_writing_is_not():
         if i < 30:
             p = person(1, 100, pitch=-10 + (i % 3))                # normal: looking at the paper/screen
         else:
-            p = person(1, 100, pitch=-45)                         # head far down, still
+            p = hand_hidden(person(1, 100, pitch=-45))            # head far down, still, a hand under the desk
         out += eng.update(FrameObservation(i * 0.5, 1280, 720, [p]))[0]
     assert [c.type for c in out if c.type == "head_down_still"] == ["head_down_still"]
+
+    eng3 = engine()  # the same head down with both hands on the desk: thinking, not raised (mentors' rule)
+    out3 = []
+    for i in range(60):
+        p = person(1, 100, pitch=-10 + (i % 3)) if i < 30 else person(1, 100, pitch=-45)
+        out3 += eng3.update(FrameObservation(i * 0.5, 1280, 720, [p]))[0]
+    assert not [c for c in out3 if c.type == "head_down_still"]
 
     eng2 = engine()
     out2 = []
@@ -416,7 +429,7 @@ def test_head_bowed_onto_the_desk_with_the_face_hidden_is_raised_from_the_body_p
     out = []
     for i in range(50):
         people = [_seated(1, 100, 0.40), _seated(2, 300, 0.45), _seated(3, 500, 0.38),
-                  _seated(8, 700, -0.18, jitter=(i % 3) * 2)]
+                  hand_hidden(_seated(8, 700, -0.18, jitter=(i % 3) * 2))]
         out += eng.update(FrameObservation(i * 0.5, 1280, 720, people))[0]
     hits = [c for c in out if c.type == "head_down_still"]
     assert [c.track_id for c in hits] == [8]
@@ -548,7 +561,7 @@ def test_head_down_with_the_hands_at_the_head_for_10_s_is_a_watch_signal_but_wri
     eng = engine()
     out = []
     for i in range(60):  # 30 s: writing for 10 s, then hands up at the head
-        people = [_head_down_hands(7, 100, hands_up=i >= 20), _head_down_hands(8, 400, hands_up=False, face=True)]
+        people = [hand_hidden(_head_down_hands(7, 100, hands_up=i >= 20)), _head_down_hands(8, 400, hands_up=False, face=True)]
         out += eng.update(FrameObservation(i * 0.5, 1280, 720, people))[0]
     hits = [c for c in out if c.type == "head_hands"]
     assert [c.track_id for c in hits] == [7] and hits[0].severity == "watch"
@@ -567,6 +580,7 @@ def test_a_clearly_seen_face_covered_for_15_s_while_seated_is_a_watch_signal():
         front = person(7, 100, pitch=-15)
         front.box = (100, 250, 230, 400)                     # seated, near the camera
         front.face_box = (140, 260, 180, 300) if i < 120 else None
+        hand_hidden(front)
         back = person(9, 600, face=False)                     # face never clearly seen: proves nothing
         back.box = (600, 250, 700, 380)
         out += eng.update(FrameObservation(i * 0.5, 1280, 720, [front, back]))[0]
@@ -759,9 +773,23 @@ def test_student_standing_from_the_start_among_seated_ones():
         p = person(9, x)
         p.box = (x, 0, x + 100, 420)  # twice as tall as the seated students, head far above theirs
         return p
-    eng = engine()
-    out, _ = run(eng, [[person(1, 100), person(2, 230), stand(400)]] * 10)
+    assert not [c for c in run(engine(), [[person(1, 100), person(2, 230), stand(400)]] * 20)[0] if c.type == "stood_up"]  # off by default
+    eng = engine(standing_without_seat=True)
+    out, _ = run(eng, [[person(1, 100), person(2, 230), stand(400)]] * 20)  # 5 s old track + 3 s standing
     st = [c for c in out if c.type == "stood_up"]
     assert len(st) == 1 and st[0].track_id == 9 and "others sit" in st[0].description
     eng = engine()  # the same three seated: nothing
     assert not [c for c in run(eng, [[person(1, 100), person(2, 230), person(9, 400)]] * 10)[0] if c.type == "stood_up"]
+
+
+def test_a_student_inside_the_mentor_area_can_be_made_a_student_again():
+    eng = engine()
+    eng.ignore_zones = [(0.0, 0.0, 0.5, 1.0)]  # left half of the picture is the mentor area
+    obs = FrameObservation(0.0, 1280, 720, [person(1, 100), person(2, 900)])
+    kept, staff = eng.split_staff(obs)
+    assert [p.track_id for p in staff] == [1]
+    eng.unmark_staff(1)
+    kept, staff = eng.split_staff(FrameObservation(0.5, 1280, 720, [person(1, 100), person(2, 900)]))
+    assert not staff and {p.track_id for p in kept.persons} == {1, 2}
+    eng.mark_staff(1)
+    assert [p.track_id for p in eng.split_staff(FrameObservation(1.0, 1280, 720, [person(1, 100)]))[1]] == [1]
