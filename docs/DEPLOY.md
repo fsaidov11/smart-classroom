@@ -147,3 +147,18 @@ computer (about 5 minutes for a 90-minute lesson on the Mac) and writes the note
 
 `deploy/link/update_link.sh` points https://smartsinf.pages.dev at the current tunnel address (data/tunnel.url) and
 deploys it to Cloudflare Pages. Run it after the tunnel restarts. It needs `wrangler login` once.
+
+
+## Public link (permanent tunnel, December 2026)
+
+The free quick tunnel (trycloudflare.com) was dropped by Cloudflare twice in two days. Now:
+
+    browser -> short link (Cloudflare Pages, deploy/link) -> gateway Worker (deploy/gateway)
+            -> Workers VPC service -> Cloudflare Tunnel -> this computer, 127.0.0.1:8000
+
+- One-time setup (already done): `wrangler tunnel create smartsinf`,
+  `wrangler vpc service create smartsinf-app --type http --tunnel-id <id> --ipv4 127.0.0.1 --http-port 8000`,
+  copy `deploy/gateway/wrangler.example.toml` to `wrangler.toml` with the service id, `wrangler deploy`,
+  write the Worker's URL to `data/tunnel.url` and run `deploy/link/update_link.sh`.
+- After a restart of the computer: `./run_local.sh` and `deploy/gateway/start_tunnel.sh`.
+- No DNS change and no own domain needed. IDs stay in `data/` (not in this public repo).

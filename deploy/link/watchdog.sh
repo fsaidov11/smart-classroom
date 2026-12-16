@@ -1,7 +1,6 @@
 #!/bin/zsh
-# Keeps the public link alive. A free Cloudflare quick tunnel can be dropped by Cloudflare at any time
-# ("Tunnel not found", the link shows error 530) while cloudflared keeps running. Every minute this checks the
-# public link; after two failures in a row it starts a new tunnel and points the short link at it.
+# Keeps the public link alive: every minute it checks the public link; when it fails twice in a row while the
+# app itself works, it restarts the permanent tunnel (deploy/gateway/start_tunnel.sh).
 # Run: nohup deploy/link/watchdog.sh > data/watchdog.log 2>&1 &
 cd "$(dirname "$0")/../.." || exit 1
 LINK="${SC_PUBLIC_LINK:-$(cat data/public_link.txt 2>/dev/null)}"  # kept out of the public repo
@@ -16,22 +15,10 @@ while true; do
     fails=$((fails + 1))
     echo "$(date '+%F %T') link $code (fail $fails)"
     if [ $fails -ge 2 ]; then
-      echo "$(date '+%F %T') restarting the tunnel"
-      [ -f data/tunnel.pid ] && kill "$(cat data/tunnel.pid)" 2>/dev/null
+      echo "$(date '+%F %T') restarting the permanent tunnel"
+      [ -f data/named_tunnel.pid ] && kill "$(cat data/named_tunnel.pid)" 2>/dev/null
       sleep 2
-      nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8000 > data/tunnel.log 2>&1 &
-      echo $! > data/tunnel.pid
-      url=""
-      for i in {1..30}; do
-        url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' data/tunnel.log | head -1)
-        [ -n "$url" ] && break
-        sleep 1
-      done
-      if [ -n "$url" ]; then
-        echo "$url" > data/tunnel.url
-        sleep 15  # let the new name reach DNS
-        (cd deploy/link && ./update_link.sh > /dev/null 2>&1) && echo "$(date '+%F %T') link now -> $url"
-      fi
+      deploy/gateway/start_tunnel.sh
       fails=0
       sleep 60
     fi

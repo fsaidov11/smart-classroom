@@ -1,0 +1,8 @@
+name = "smartsinf-gateway"
+main = "index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[vpc_services]]
+binding = "APP"
+service_id = "<VPC service id from: wrangler vpc service list>"
