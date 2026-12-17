@@ -143,22 +143,14 @@ computer (about 5 minutes for a 90-minute lesson on the Mac) and writes the note
   `ant auth login`). Without it the notes are offline: the most informative sentences and words.
 - Russian and English transcribe well; Tajik is weaker. A microphone closer to the teacher helps most.
 
-## The short link (smartsinf.pages.dev)
+## DII server (since 17 December 2026)
 
-`deploy/link/update_link.sh` points https://smartsinf.pages.dev at the current tunnel address (data/tunnel.url) and
-deploys it to Cloudflare Pages. Run it after the tunnel restarts. It needs `wrangler login` once.
+The project runs on the DII server, inside the DII network only. The Cloudflare short link, gateway Worker,
+VPC service and tunnel were removed.
 
-
-## Public link (permanent tunnel, December 2026)
-
-The free quick tunnel (trycloudflare.com) was dropped by Cloudflare twice in two days. Now:
-
-    browser -> short link (Cloudflare Pages, deploy/link) -> gateway Worker (deploy/gateway)
-            -> Workers VPC service -> Cloudflare Tunnel -> this computer, 127.0.0.1:8000
-
-- One-time setup (already done): `wrangler tunnel create smartsinf`,
-  `wrangler vpc service create smartsinf-app --type http --tunnel-id <id> --ipv4 127.0.0.1 --http-port 8000`,
-  copy `deploy/gateway/wrangler.example.toml` to `wrangler.toml` with the service id, `wrangler deploy`,
-  write the Worker's URL to `data/tunnel.url` and run `deploy/link/update_link.sh`.
-- After a restart of the computer: `./run_local.sh` and `deploy/gateway/start_tunnel.sh`.
-- No DNS change and no own domain needed. IDs stay in `data/` (not in this public repo).
+- Folder on the server: `~/smart-classroom` (`src/` code, `data/`, `models/`, `.env`, `run.sh`).
+- Image: `deploy/dii/Dockerfile` (CPU only: no torch/OWLv2, no Whisper, no Chromium; reports open as a
+  print-ready page). Start or restart: `./run.sh`. It is published on port 80 through the server's Traefik.
+- Update: copy the new `app/` into `src/app`, then `cd src && docker build -f deploy/dii/Dockerfile -t smart-classroom:lite .`
+  and `cd .. && ./run.sh`. Watch the free disk while building.
+- Keys: set in the server's `.env`. `SC_OPEN_ACCESS` stays false.
